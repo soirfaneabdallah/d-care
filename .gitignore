@@ -1,0 +1,203 @@
+
+# ==================================================
+# D-CARE - Git Ignore
+# ==================================================
+
+# ------------------------------
+# Environment variables & secrets
+# ------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+service-account*.json
+
+# ------------------------------
+# Python
+# ------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+wheels/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python IDE
+.ipynb_checkpoints/
+.spyderproject/
+.spyproject/
+.ropeproject/
+
+# ------------------------------
+# FastAPI / Backend
+# ------------------------------
+backend/logs/
+backend/.pytest_cache/
+backend/uploads/
+backend/tmp/
+
+# Alembic temporary files
+*.db
+*.sqlite
+*.sqlite3
+
+# ------------------------------
+# AI Service / Machine Learning
+# ------------------------------
+ai-service/logs/
+ai-service/tmp/
+ai-service/cache/
+ai-service/outputs/
+ai-service/experiments/
+ai-service/mlruns/
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.keras
+*.onnx
+*.pb
+*.pkl
+*.joblib
+*.safetensors
+
+# Dataset files
+ai-service/training/datasets/*
+!ai-service/training/datasets/README.md
+!ai-service/training/datasets/.gitkeep
+
+# ------------------------------
+# Flutter / Dart
+# ------------------------------
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+
+# Generated files
+*.g.dart
+*.freezed.dart
+*.mocks.dart
+
+# Flutter platform build files
+android/.gradle/
+android/app/build/
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+
+# ------------------------------
+# IDEs and editors
+# ------------------------------
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+
+# ------------------------------
+# Operating systems
+# ------------------------------
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ------------------------------
+# Logs
+# ------------------------------
+*.log
+logs/
+
+# ------------------------------
+# Databases and backups
+# ------------------------------
+*.dump
+*.bak
+*.backup
+*.sql.gz
+backups/
+database_data/
+
+# ------------------------------
+# Private medical documents
+# ------------------------------
+storage/documents/*
+!storage/documents/.gitkeep
+
+storage/backups/*
+!storage/backups/.gitkeep
+
+# Never commit real patient data
+data/private/
+data/patients/
+medical_records/
+patient_exports/
+
+# ------------------------------
+# Docker
+# ------------------------------
+docker-compose.override.yml
+
+# ------------------------------
+# Test artifacts
+# ------------------------------
+test-results/
+junit.xml
+coverage.xml
+*.prof
+
+# ------------------------------
+# Temporary files
+# ------------------------------
+tmp/
+temp/
+.cache/
+*.tmp
+*.temp
+
+# ------------------------------
+# Archives
+# ------------------------------
+*.zip
+*.tar
+*.tar.gz
+*.rar
+
+# ------------------------------
+# OS and deployment secrets
+# ------------------------------
+*.secret
+vault/
+certificates/private/
