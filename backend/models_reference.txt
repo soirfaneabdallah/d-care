@@ -1,0 +1,2710 @@
+﻿
+# ==================== appointment.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/appointment.py
+# Description : ModÃ¨le SQLAlchemy des rendez-vous mÃ©dicaux
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class AppointmentStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un rendez-vous."""
+
+    REQUESTED = "requested"
+    CONFIRMED = "confirmed"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    NO_SHOW = "no_show"
+
+
+class AppointmentType(str, enum.Enum):
+    """Modes de rÃ©alisation d'un rendez-vous."""
+
+    IN_PERSON = "in_person"
+    TELECONSULTATION = "teleconsultation"
+    HOME_VISIT = "home_visit"
+
+
+class Appointment(Base):
+    """Rendez-vous planifiÃ© entre un patient et un professionnel."""
+
+    __tablename__ = "appointments"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("patients.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    professional_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    appointment_type: Mapped[AppointmentType] = mapped_column(
+        Enum(AppointmentType, name="appointment_type"),
+        default=AppointmentType.IN_PERSON,
+        nullable=False,
+    )
+
+    status: Mapped[AppointmentStatus] = mapped_column(
+        Enum(AppointmentStatus, name="appointment_status"),
+        default=AppointmentStatus.REQUESTED,
+        nullable=False,
+        index=True,
+    )
+
+    scheduled_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
+
+    scheduled_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    administrative_note: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    cancellation_reason: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== care_plan.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/care_plan.py
+# Description : ModÃ¨le des plans de soins des patients
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class CarePlanStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un plan de soins."""
+
+    DRAFT = "draft"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    SUSPENDED = "suspended"
+    CANCELLED = "cancelled"
+
+
+class CarePlan(Base):
+    """Plan de prise en charge associÃ© Ã  un dossier mÃ©dical."""
+
+    __tablename__ = "care_plans"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    consultation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    objectives: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    instructions: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    status: Mapped[CarePlanStatus] = mapped_column(
+        Enum(CarePlanStatus, name="care_plan_status"),
+        default=CarePlanStatus.DRAFT,
+        nullable=False,
+    )
+
+    start_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    end_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== care_plan_item.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/care_plan_item.py
+# Description : Actions individuelles d'un plan de soins
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class CarePlanItemType(str, enum.Enum):
+    """CatÃ©gories d'actions d'un plan de soins."""
+
+    MEDICAL_EXAM = "medical_exam"
+    FOLLOW_UP = "follow_up"
+    TREATMENT = "treatment"
+    PROCEDURE = "procedure"
+    REHABILITATION = "rehabilitation"
+    EDUCATION = "education"
+    OTHER = "other"
+
+
+class CarePlanItemStatus(str, enum.Enum):
+    """Ã‰tats d'une action du plan de soins."""
+
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    OVERDUE = "overdue"
+
+
+class CarePlanItem(Base):
+    """Action individuelle associÃ©e Ã  un plan de soins."""
+
+    __tablename__ = "care_plan_items"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    care_plan_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("care_plans.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    item_type: Mapped[CarePlanItemType] = mapped_column(
+        Enum(CarePlanItemType, name="care_plan_item_type"),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    status: Mapped[CarePlanItemStatus] = mapped_column(
+        Enum(CarePlanItemStatus, name="care_plan_item_status"),
+        default=CarePlanItemStatus.PENDING,
+        nullable=False,
+    )
+
+    scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    assigned_to_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    completed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+# ==================== care_relationship.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/care_relationship.py
+# Description : Relations de prise en charge entre patients,
+# professionnels et Ã©tablissements de santÃ©
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class CareRelationshipType(str, enum.Enum):
+    """Types de relations de soin."""
+
+    CONSULTATION = "consultation"
+    TREATMENT = "treatment"
+    FOLLOW_UP = "follow_up"
+    HOSPITALIZATION = "hospitalization"
+    HOME_CARE = "home_care"
+    OTHER = "other"
+
+
+class CareRelationshipStatus(str, enum.Enum):
+    """Ã‰tats possibles d'une relation de soin."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    ENDED = "ended"
+    REVOKED = "revoked"
+
+
+class CareRelationship(Base):
+    """Relation de prise en charge d'un patient par un professionnel."""
+
+    __tablename__ = "care_relationships"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("patients.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    professional_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    relationship_type: Mapped[CareRelationshipType] = mapped_column(
+        Enum(
+            CareRelationshipType,
+            name="care_relationship_type",
+        ),
+        nullable=False,
+    )
+
+    status: Mapped[CareRelationshipStatus] = mapped_column(
+        Enum(
+            CareRelationshipStatus,
+            name="care_relationship_status",
+        ),
+        default=CareRelationshipStatus.PENDING,
+        nullable=False,
+    )
+
+    starts_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    ends_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    authorized_by_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    authorized_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== consultation.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/consultation.py
+# Description : ModÃ¨le SQLAlchemy des consultations mÃ©dicales
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class ConsultationStatus(str, enum.Enum):
+    """Ã‰tats possibles d'une consultation."""
+
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class Consultation(Base):
+    """Consultation mÃ©dicale effectivement rÃ©alisÃ©e."""
+
+    __tablename__ = "consultations"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    appointment_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("appointments.id", ondelete="RESTRICT"),
+        unique=True,
+        nullable=True,
+        index=True,
+    )
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("patients.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    professional_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    status: Mapped[ConsultationStatus] = mapped_column(
+        Enum(ConsultationStatus, name="consultation_status"),
+        default=ConsultationStatus.IN_PROGRESS,
+        nullable=False,
+    )
+
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== consultation_diagnosis.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/consultation_diagnosis.py
+# Description : Diagnostics Ã©tablis pendant une consultation
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class ConsultationDiagnosisType(str, enum.Enum):
+    """Nature du diagnostic."""
+
+    PRIMARY = "primary"
+    SECONDARY = "secondary"
+    DIFFERENTIAL = "differential"
+
+
+class ConsultationDiagnosis(Base):
+    """Diagnostic associÃ© Ã  une consultation mÃ©dicale."""
+
+    __tablename__ = "consultation_diagnoses"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    consultation_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    diagnosis_name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    diagnosis_code: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+        index=True,
+    )
+
+    diagnosis_type: Mapped[ConsultationDiagnosisType] = mapped_column(
+        Enum(
+            ConsultationDiagnosisType,
+            name="consultation_diagnosis_type",
+        ),
+        default=ConsultationDiagnosisType.PRIMARY,
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    diagnosed_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    diagnosed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== consultation_note.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/consultation_note.py
+# Description : Notes cliniques associÃ©es aux consultations
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class ConsultationNoteType(str, enum.Enum):
+    """Types de notes cliniques."""
+
+    CHIEF_COMPLAINT = "chief_complaint"
+    MEDICAL_HISTORY = "medical_history"
+    CLINICAL_EXAMINATION = "clinical_examination"
+    ASSESSMENT = "assessment"
+    TREATMENT_PLAN = "treatment_plan"
+    FOLLOW_UP = "follow_up"
+    OTHER = "other"
+
+
+class ConsultationNoteStatus(str, enum.Enum):
+    """Ã‰tats d'une note clinique."""
+
+    DRAFT = "draft"
+    SIGNED = "signed"
+    AMENDED = "amended"
+
+
+class ConsultationNote(Base):
+    """Note clinique rÃ©digÃ©e pendant une consultation."""
+
+    __tablename__ = "consultation_notes"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    consultation_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    note_type: Mapped[ConsultationNoteType] = mapped_column(
+        Enum(
+            ConsultationNoteType,
+            name="consultation_note_type",
+        ),
+        nullable=False,
+    )
+
+    content: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    status: Mapped[ConsultationNoteStatus] = mapped_column(
+        Enum(
+            ConsultationNoteStatus,
+            name="consultation_note_status",
+        ),
+        default=ConsultationNoteStatus.DRAFT,
+        nullable=False,
+    )
+
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    signed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_allergy.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_allergy.py
+# Description : ModÃ¨le des allergies et rÃ©actions du patient
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class AllergySeverity(str, enum.Enum):
+    """Niveaux de gravitÃ© d'une rÃ©action allergique."""
+
+    MILD = "mild"
+    MODERATE = "moderate"
+    SEVERE = "severe"
+    LIFE_THREATENING = "life_threatening"
+    UNKNOWN = "unknown"
+
+
+class MedicalAllergyStatus(str, enum.Enum):
+    """Ã‰tats d'une allergie enregistrÃ©e."""
+
+    ACTIVE = "active"
+    RESOLVED = "resolved"
+    UNCONFIRMED = "unconfirmed"
+
+
+class MedicalAllergy(Base):
+    """Allergie ou rÃ©action connue associÃ©e Ã  un dossier mÃ©dical."""
+
+    __tablename__ = "medical_allergies"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    substance: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    reaction: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    severity: Mapped[AllergySeverity] = mapped_column(
+        Enum(AllergySeverity, name="allergy_severity"),
+        default=AllergySeverity.UNKNOWN,
+        nullable=False,
+    )
+
+    status: Mapped[MedicalAllergyStatus] = mapped_column(
+        Enum(MedicalAllergyStatus, name="medical_allergy_status"),
+        default=MedicalAllergyStatus.ACTIVE,
+        nullable=False,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    recorded_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_condition.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_condition.py
+# Description : ModÃ¨le des maladies et affections diagnostiquÃ©es
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalConditionStatus(str, enum.Enum):
+    """Ã‰tats possibles d'une maladie ou affection."""
+
+    ACTIVE = "active"
+    RESOLVED = "resolved"
+    INACTIVE = "inactive"
+    IN_REMISSION = "in_remission"
+
+
+class MedicalConditionSeverity(str, enum.Enum):
+    """Niveaux de gravitÃ© d'une affection."""
+
+    MILD = "mild"
+    MODERATE = "moderate"
+    SEVERE = "severe"
+    CRITICAL = "critical"
+    UNKNOWN = "unknown"
+
+
+class MedicalCondition(Base):
+    """Maladie ou affection diagnostiquÃ©e chez un patient."""
+
+    __tablename__ = "medical_conditions"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+        index=True,
+    )
+
+    code: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+        index=True,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    status: Mapped[MedicalConditionStatus] = mapped_column(
+        Enum(
+            MedicalConditionStatus,
+            name="medical_condition_status",
+        ),
+        default=MedicalConditionStatus.ACTIVE,
+        nullable=False,
+    )
+
+    severity: Mapped[MedicalConditionSeverity] = mapped_column(
+        Enum(
+            MedicalConditionSeverity,
+            name="medical_condition_severity",
+        ),
+        default=MedicalConditionSeverity.UNKNOWN,
+        nullable=False,
+    )
+
+    diagnosed_at: Mapped[datetime | None] = mapped_column(
+        Date,
+        nullable=True,
+    )
+
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        Date,
+        nullable=True,
+    )
+
+    diagnosed_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_document.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_document.py
+# Description : ModÃ¨le des documents mÃ©dicaux des patients
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalDocumentType(str, enum.Enum):
+    """CatÃ©gories de documents mÃ©dicaux."""
+
+    LABORATORY_RESULT = "laboratory_result"
+    IMAGING = "imaging"
+    PRESCRIPTION = "prescription"
+    MEDICAL_REPORT = "medical_report"
+    DISCHARGE_SUMMARY = "discharge_summary"
+    MEDICAL_CERTIFICATE = "medical_certificate"
+    OTHER = "other"
+
+
+class MedicalDocumentStatus(str, enum.Enum):
+    """Ã‰tats d'un document mÃ©dical."""
+
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+    DELETED = "deleted"
+
+
+class MedicalDocument(Base):
+    """Document mÃ©dical associÃ© Ã  un dossier patient."""
+
+    __tablename__ = "medical_documents"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    document_type: Mapped[MedicalDocumentType] = mapped_column(
+        Enum(MedicalDocumentType, name="medical_document_type"),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    file_name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    storage_key: Mapped[str] = mapped_column(
+        String(500),
+        unique=True,
+        nullable=False,
+    )
+
+    mime_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    file_size_bytes: Mapped[int] = mapped_column(
+        nullable=False,
+    )
+
+    status: Mapped[MedicalDocumentStatus] = mapped_column(
+        Enum(MedicalDocumentStatus, name="medical_document_status"),
+        default=MedicalDocumentStatus.ACTIVE,
+        nullable=False,
+    )
+
+    uploaded_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_event.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_event.py
+# Description : Ã‰vÃ©nements du parcours mÃ©dical des patients
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalEventType(str, enum.Enum):
+    """Types d'Ã©vÃ©nements du parcours mÃ©dical."""
+
+    HOSPITALIZATION = "hospitalization"
+    SURGERY = "surgery"
+    EMERGENCY = "emergency"
+    DISCHARGE = "discharge"
+    CLINICAL_EVENT = "clinical_event"
+    OTHER = "other"
+
+
+class MedicalEvent(Base):
+    """Ã‰vÃ©nement important associÃ© Ã  un dossier mÃ©dical."""
+
+    __tablename__ = "medical_events"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    consultation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    event_type: Mapped[MedicalEventType] = mapped_column(
+        Enum(MedicalEventType, name="medical_event_type"),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    recorded_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_history.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_history.py
+# Description : ModÃ¨le des antÃ©cÃ©dents mÃ©dicaux du patient
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalHistoryType(str, enum.Enum):
+    """CatÃ©gories d'antÃ©cÃ©dents mÃ©dicaux."""
+
+    MEDICAL = "medical"
+    SURGICAL = "surgical"
+    FAMILY = "family"
+    SOCIAL = "social"
+
+
+class MedicalHistory(Base):
+    """AntÃ©cÃ©dent mÃ©dical associÃ© Ã  un dossier mÃ©dical."""
+
+    __tablename__ = "medical_histories"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    history_type: Mapped[MedicalHistoryType] = mapped_column(
+        Enum(MedicalHistoryType, name="medical_history_type"),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    onset_date: Mapped[datetime | None] = mapped_column(
+        Date,
+        nullable=True,
+    )
+
+    resolved_date: Mapped[datetime | None] = mapped_column(
+        Date,
+        nullable=True,
+    )
+
+    recorded_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_prescription.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_prescription.py
+# Description : ModÃ¨le principal des prescriptions mÃ©dicales
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalPrescriptionStatus(str, enum.Enum):
+    """Ã‰tats possibles d'une prescription."""
+
+    DRAFT = "draft"
+    ISSUED = "issued"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class MedicalPrescription(Base):
+    """Prescription mÃ©dicale Ã©tablie pour un patient."""
+
+    __tablename__ = "medical_prescriptions"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    consultation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    prescription_number: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    status: Mapped[MedicalPrescriptionStatus] = mapped_column(
+        Enum(
+            MedicalPrescriptionStatus,
+            name="medical_prescription_status",
+        ),
+        default=MedicalPrescriptionStatus.DRAFT,
+        nullable=False,
+    )
+
+    instructions: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    prescribed_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    issued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    valid_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    cancellation_reason: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_record.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_record.py
+# Description : ModÃ¨le SQLAlchemy du dossier mÃ©dical global
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalRecordStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un dossier mÃ©dical."""
+
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+    CLOSED = "closed"
+
+
+class MedicalRecord(Base):
+    """Dossier mÃ©dical global d'un patient."""
+
+    __tablename__ = "medical_records"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("patients.id", ondelete="RESTRICT"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    record_number: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    status: Mapped[MedicalRecordStatus] = mapped_column(
+        Enum(MedicalRecordStatus, name="medical_record_status"),
+        default=MedicalRecordStatus.ACTIVE,
+        nullable=False,
+    )
+
+    opened_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== medical_referral.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/medical_referral.py
+# Description : ModÃ¨le des orientations mÃ©dicales des patients
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class MedicalReferralStatus(str, enum.Enum):
+    """Ã‰tats possibles d'une orientation mÃ©dicale."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class MedicalReferral(Base):
+    """Orientation d'un patient vers un professionnel ou Ã©tablissement."""
+
+    __tablename__ = "medical_referrals"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    consultation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    referring_professional_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    target_professional_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    target_organization_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    clinical_information: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    status: Mapped[MedicalReferralStatus] = mapped_column(
+        Enum(
+            MedicalReferralStatus,
+            name="medical_referral_status",
+        ),
+        default=MedicalReferralStatus.PENDING,
+        nullable=False,
+    )
+
+    referred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    response_notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== organization.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/organization.py
+# Description : ModÃ¨le SQLAlchemy des Ã©tablissements de santÃ©
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, DateTime, Enum, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class OrganizationType(str, enum.Enum):
+    """Types d'Ã©tablissements de santÃ©."""
+
+    HOSPITAL = "hospital"
+    HEALTH_CENTER = "health_center"
+    MEDICAL_CLINIC = "medical_clinic"
+    MEDICAL_OFFICE = "medical_office"
+    LABORATORY = "laboratory"
+    PHARMACY = "pharmacy"
+    IMAGING_CENTER = "imaging_center"
+    REHABILITATION_CENTER = "rehabilitation_center"
+    OTHER = "other"
+
+
+class OrganizationStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un Ã©tablissement."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    DISABLED = "disabled"
+
+
+class Organization(Base):
+    """Ã‰tablissement de santÃ© utilisant D-CARE."""
+
+    __tablename__ = "organizations"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+        index=True,
+    )
+
+    organization_type: Mapped[OrganizationType] = mapped_column(
+        Enum(OrganizationType, name="organization_type"),
+        nullable=False,
+    )
+
+    registration_number: Mapped[str | None] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=True,
+    )
+
+    email: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    phone_number: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    address: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    city: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    country: Mapped[str] = mapped_column(
+        String(100),
+        default="Comores",
+        nullable=False,
+    )
+
+    status: Mapped[OrganizationStatus] = mapped_column(
+        Enum(OrganizationStatus, name="organization_status"),
+        default=OrganizationStatus.PENDING,
+        nullable=False,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== organization_membership.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/organization_membership.py
+# Description : Rattachement des professionnels aux Ã©tablissements
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class OrganizationRole(str, enum.Enum):
+    """Fonctions organisationnelles dans un Ã©tablissement."""
+
+    MEDICAL_DIRECTOR = "medical_director"
+    DEPARTMENT_HEAD = "department_head"
+    PRACTITIONER = "practitioner"
+    CARE_COORDINATOR = "care_coordinator"
+    SUPERVISOR = "supervisor"
+    OTHER = "other"
+
+
+class MembershipStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un rattachement professionnel."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    ENDED = "ended"
+
+
+class OrganizationMembership(Base):
+    """Rattachement d'un professionnel Ã  un Ã©tablissement."""
+
+    __tablename__ = "organization_memberships"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "professional_id",
+            "organization_id",
+            name="uq_professional_organization",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    professional_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    role: Mapped[OrganizationRole] = mapped_column(
+        Enum(OrganizationRole, name="organization_role"),
+        nullable=False,
+    )
+
+    status: Mapped[MembershipStatus] = mapped_column(
+        Enum(MembershipStatus, name="membership_status"),
+        default=MembershipStatus.PENDING,
+        nullable=False,
+    )
+
+    starts_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    ends_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    approved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== patient.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/patient.py
+# Description : ModÃ¨le SQLAlchemy des dossiers patients
+# ============================================================
+
+import enum
+import uuid
+from datetime import date, datetime, timezone
+
+from sqlalchemy import Boolean, Date, DateTime, Enum, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+
+class PatientStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un dossier patient."""
+
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    DECEASED = "deceased"
+
+
+class Patient(Base):
+    """Personne suivie mÃ©dicalement dans D-CARE."""
+
+    __tablename__ = "patients"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_number: Mapped[str] = mapped_column(
+        String(50),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+
+    first_name: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    last_name: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    date_of_birth: Mapped[date | None] = mapped_column(
+        Date,
+        nullable=True,
+    )
+
+    sex: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+    phone_number: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    address: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    status: Mapped[PatientStatus] = mapped_column(
+        Enum(PatientStatus, name="patient_status"),
+        default=PatientStatus.ACTIVE,
+        nullable=False,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== patient_account.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/patient_account.py
+# Description : Association entre les patients et les comptes
+# utilisateurs, y compris les reprÃ©sentants lÃ©gaux
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class PatientAccountRelationship(str, enum.Enum):
+    """Nature du lien entre le compte et le patient."""
+
+    SELF = "self"
+    LEGAL_REPRESENTATIVE = "legal_representative"
+    AUTHORIZED_REPRESENTATIVE = "authorized_representative"
+    GUARDIAN = "guardian"
+
+
+class PatientAccountStatus(str, enum.Enum):
+    """Ã‰tats possibles de l'association."""
+
+    PENDING = "pending"
+    VERIFIED = "verified"
+    REVOKED = "revoked"
+
+
+class PatientAccount(Base):
+    """Association vÃ©rifiable entre un patient et un compte."""
+
+    __tablename__ = "patient_accounts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "patient_id",
+            "user_id",
+            name="uq_patient_user_account",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("patients.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    relationship_type: Mapped[PatientAccountRelationship] = mapped_column(
+        Enum(
+            PatientAccountRelationship,
+            name="patient_account_relationship",
+        ),
+        nullable=False,
+    )
+
+    status: Mapped[PatientAccountStatus] = mapped_column(
+        Enum(
+            PatientAccountStatus,
+            name="patient_account_status",
+        ),
+        default=PatientAccountStatus.PENDING,
+        nullable=False,
+    )
+
+    verified_by_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== prescription_item.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/prescription_item.py
+# Description : Lignes de mÃ©dicaments d'une prescription
+# ============================================================
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class PrescriptionItem(Base):
+    """MÃ©dicament ou produit figurant sur une prescription."""
+
+    __tablename__ = "prescription_items"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    prescription_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_prescriptions.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    medication_name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    active_ingredient: Mapped[str | None] = mapped_column(
+        String(200),
+        nullable=True,
+    )
+
+    pharmaceutical_form: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    dosage: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    route: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    frequency: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    duration_days: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    quantity: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    instructions: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== professional.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/professional.py
+# Description : ModÃ¨le SQLAlchemy des professionnels de santÃ©
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+
+class ProfessionalType(str, enum.Enum):
+    """Professions reprÃ©sentÃ©es dans D-CARE."""
+
+    GENERAL_PRACTITIONER = "general_practitioner"
+    SPECIALIST_PHYSICIAN = "specialist_physician"
+    NURSE = "nurse"
+    MIDWIFE = "midwife"
+    LABORATORY_TECHNICIAN = "laboratory_technician"
+    PHARMACIST = "pharmacist"
+    PHYSIOTHERAPIST = "physiotherapist"
+    PSYCHOLOGIST = "psychologist"
+    RADIOLOGY_TECHNICIAN = "radiology_technician"
+    NUTRITIONIST = "nutritionist"
+    DENTIST = "dentist"
+    OTHER = "other"
+
+
+class ProfessionalStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un profil professionnel."""
+
+    PENDING_VERIFICATION = "pending_verification"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    DISABLED = "disabled"
+
+
+class Professional(Base):
+    """Profil professionnel indÃ©pendant du compte utilisateur."""
+
+    __tablename__ = "professionals"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    professional_number: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    profession: Mapped[ProfessionalType] = mapped_column(
+        Enum(ProfessionalType, name="professional_type"),
+        nullable=False,
+    )
+
+    other_profession: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    qualification: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    issuing_authority: Mapped[str | None] = mapped_column(
+        String(200),
+        nullable=True,
+    )
+
+    verification_status: Mapped[ProfessionalStatus] = mapped_column(
+        Enum(ProfessionalStatus, name="professional_status"),
+        default=ProfessionalStatus.PENDING_VERIFICATION,
+        nullable=False,
+    )
+
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    user: Mapped["User"] = relationship()
+
+# ==================== specialty.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/specialty.py
+# Description : ModÃ¨les SQLAlchemy des spÃ©cialitÃ©s mÃ©dicales
+# et de leurs associations avec les professionnels
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class SpecialtyVerificationStatus(str, enum.Enum):
+    """Ã‰tats de vÃ©rification d'une spÃ©cialitÃ© professionnelle."""
+
+    PENDING = "pending"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class Specialty(Base):
+    """Catalogue des spÃ©cialitÃ©s mÃ©dicales."""
+
+    __tablename__ = "specialties"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    code: Mapped[str] = mapped_column(
+        String(50),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(150),
+        unique=True,
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class ProfessionalSpecialty(Base):
+    """Association entre un professionnel et une spÃ©cialitÃ©."""
+
+    __tablename__ = "professional_specialties"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "professional_id",
+            "specialty_id",
+            name="uq_professional_specialty",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    professional_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("professionals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    specialty_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("specialties.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    verification_status: Mapped[SpecialtyVerificationStatus] = (
+        mapped_column(
+            Enum(
+                SpecialtyVerificationStatus,
+                name="specialty_verification_status",
+            ),
+            default=SpecialtyVerificationStatus.PENDING,
+            nullable=False,
+        )
+    )
+
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== treatment.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/treatment.py
+# Description : ModÃ¨le de suivi des traitements mÃ©dicaux
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class TreatmentStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un traitement."""
+
+    PLANNED = "planned"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    SUSPENDED = "suspended"
+    CANCELLED = "cancelled"
+
+
+class Treatment(Base):
+    """Traitement mÃ©dical suivi dans le dossier du patient."""
+
+    __tablename__ = "treatments"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    prescription_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("medical_prescriptions.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    status: Mapped[TreatmentStatus] = mapped_column(
+        Enum(TreatmentStatus, name="treatment_status"),
+        default=TreatmentStatus.PLANNED,
+        nullable=False,
+    )
+
+    start_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    end_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    responsible_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== user.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/user.py
+# Description : ModÃ¨le SQLAlchemy des comptes utilisateurs
+# ============================================================
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, DateTime, Enum, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class UserStatus(str, enum.Enum):
+    """Ã‰tats possibles d'un compte utilisateur."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    DISABLED = "disabled"
+
+
+class User(Base):
+    """Compte de connexion Ã  la plateforme D-CARE."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+
+    password_hash: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    first_name: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    last_name: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    phone_number: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    status: Mapped[UserStatus] = mapped_column(
+        Enum(UserStatus, name="user_status"),
+        default=UserStatus.PENDING,
+        nullable=False,
+    )
+
+    is_email_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
+    is_totp_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+# ==================== vital_sign.py ====================
+
+# ============================================================
+# Fichier : backend/app/models/vital_sign.py
+# Description : ModÃ¨le des constantes vitales des patients
+# ============================================================
+
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+
+class VitalSign(Base):
+    """Mesures des constantes vitales d'un patient."""
+
+    __tablename__ = "vital_signs"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+
+    medical_record_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("medical_records.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    temperature_celsius: Mapped[Decimal | None] = mapped_column(
+        Numeric(4, 1),
+        nullable=True,
+    )
+
+    systolic_blood_pressure: Mapped[int | None] = mapped_column(
+        nullable=True,
+    )
+
+    diastolic_blood_pressure: Mapped[int | None] = mapped_column(
+        nullable=True,
+    )
+
+    heart_rate: Mapped[int | None] = mapped_column(
+        nullable=True,
+    )
+
+    respiratory_rate: Mapped[int | None] = mapped_column(
+        nullable=True,
+    )
+
+    oxygen_saturation: Mapped[Decimal | None] = mapped_column(
+        Numeric(4, 1),
+        nullable=True,
+    )
+
+    weight_kg: Mapped[Decimal | None] = mapped_column(
+        Numeric(6, 2),
+        nullable=True,
+    )
+
+    height_cm: Mapped[Decimal | None] = mapped_column(
+        Numeric(6, 2),
+        nullable=True,
+    )
+
+    blood_glucose: Mapped[Decimal | None] = mapped_column(
+        Numeric(6, 2),
+        nullable=True,
+    )
+
+    blood_glucose_unit: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    measured_by_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    measured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
