@@ -1,0 +1,64 @@
+
+# ============================================================
+# Fichier : .github/workflows/backend-tests.yml
+# Description : Automatisation des tests du backend D-CARE
+# ============================================================
+
+name: D-CARE Backend Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-tests.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-tests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Backend Unit Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      # Récupération du code source
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Installation de Python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      # Installation des dépendances
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      # Vérification des dépendances
+      - name: Check dependencies
+        run: python -m pip check
+
+      # Exécution des tests unitaires
+      - name: Run unit tests
+        run: |
+          python -m pytest tests/unit/ -v --cov=app.core --cov-report=term-missing
