@@ -294,5 +294,3 @@ Ne traiter aucune vraie donnée de santé avant d'avoir réuni :
 ---
 
 ## Licence
-
-À définir par les auteurs du projet.
