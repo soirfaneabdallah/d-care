@@ -1,39 +1,45 @@
 
-# Fichier : backend/create_repositories.ps1
+# Fichier : backend/create_services.ps1
+# Description : Création complète de la couche Services de D-CARE
 
 $ErrorActionPreference = "Stop"
 
-$RepositoriesPath = Join-Path $PSScriptRoot "app\repositories"
+$ServicesPath = ".\app\services"
 
-New-Item -ItemType Directory -Force -Path $RepositoriesPath | Out-Null
+New-Item -ItemType Directory -Force -Path $ServicesPath | Out-Null
 
-Write-Host "`nCreation des repositories D-CARE..." -ForegroundColor Cyan
+$Files = @{}
 
-$Files = [ordered]@{
-
-"base.py" = @'
-# Fichier : backend/app/repositories/base.py
+$Files["base_service.py"] = @'
+# Fichier : backend/app/services/base_service.py
 
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import Base
+from app.repositories.base import BaseRepository
 
 
 ModelType = TypeVar("ModelType", bound=Base)
 
 
-class BaseRepository(Generic[ModelType]):
-    """Repository generique pour les operations CRUD."""
+class BaseService(Generic[ModelType]):
+    """Service de base pour les opérations métier communes."""
 
-    def __init__(self, model: type[ModelType]) -> None:
-        self.model = model
+    def __init__(
+        self,
+        repository: BaseRepository[ModelType],
+    ) -> None:
+        self.repository = repository
 
-    def get_by_id(self, db: Session, record_id: Any) -> ModelType | None:
-        return db.get(self.model, record_id)
+    def get_by_id(
+        self,
+        db: Session,
+        record_id: Any,
+    ) -> ModelType | None:
+        return self.repository.get_by_id(db, record_id)
 
     def get_multi(
         self,
@@ -42,34 +48,21 @@ class BaseRepository(Generic[ModelType]):
         skip: int = 0,
         limit: int = 100,
     ) -> list[ModelType]:
-        if skip < 0:
-            raise ValueError("skip doit etre positif ou nul.")
-        if limit < 1:
-            raise ValueError("limit doit etre superieur a zero.")
-
-        statement = select(self.model).offset(skip).limit(limit)
-        return list(db.scalars(statement).all())
+        return self.repository.get_multi(
+            db,
+            skip=skip,
+            limit=limit,
+        )
 
     def count(self, db: Session) -> int:
-        statement = select(func.count()).select_from(self.model)
-        return db.scalar(statement) or 0
+        return self.repository.count(db)
 
     def create(
         self,
         db: Session,
-        *,
         obj_in: BaseModel | dict[str, Any],
     ) -> ModelType:
-        if isinstance(obj_in, BaseModel):
-            data = obj_in.model_dump(exclude_unset=True)
-        else:
-            data = dict(obj_in)
-
-        db_obj = self.model(**data)
-        db.add(db_obj)
-        db.flush()
-        db.refresh(db_obj)
-        return db_obj
+        return self.repository.create(db, obj_in=obj_in)
 
     def update(
         self,
@@ -78,456 +71,296 @@ class BaseRepository(Generic[ModelType]):
         db_obj: ModelType,
         obj_in: BaseModel | dict[str, Any],
     ) -> ModelType:
-        if isinstance(obj_in, BaseModel):
-            data = obj_in.model_dump(exclude_unset=True)
-        else:
-            data = dict(obj_in)
+        return self.repository.update(
+            db,
+            db_obj=db_obj,
+            obj_in=obj_in,
+        )
 
-        for field, value in data.items():
-            if hasattr(db_obj, field):
-                setattr(db_obj, field, value)
-
-        db.add(db_obj)
-        db.flush()
-        db.refresh(db_obj)
-        return db_obj
-
-    def delete(self, db: Session, *, db_obj: ModelType) -> ModelType:
-        db.delete(db_obj)
-        db.flush()
-        return db_obj
+    def delete(
+        self,
+        db: Session,
+        *,
+        db_obj: ModelType,
+    ) -> ModelType:
+        return self.repository.delete(db, db_obj=db_obj)
 '@
 
-"user_repository.py" = @'
-# Fichier : backend/app/repositories/user_repository.py
+$Files["user_service.py"] = @'
+# Fichier : backend/app/services/user_service.py
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import User
-from app.repositories.base import BaseRepository
+from app.models.user import User
+from app.repositories.user_repository import UserRepository
+from app.services.base_service import BaseService
 
 
-class UserRepository(BaseRepository[User]):
-
-    def __init__(self) -> None:
-        super().__init__(User)
-
-    def get_by_email(self, db: Session, email: str) -> User | None:
-        statement = select(User).where(
-            User.email == email.strip().lower()
-        )
-        return db.scalar(statement)
-
-    def email_exists(self, db: Session, email: str) -> bool:
-        statement = select(User.id).where(
-            User.email == email.strip().lower()
-        )
-        return db.scalar(statement) is not None
-'@
-
-"patient_repository.py" = @'
-# Fichier : backend/app/repositories/patient_repository.py
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from app.models import Patient
-from app.repositories.base import BaseRepository
-
-
-class PatientRepository(BaseRepository[Patient]):
+class UserService(BaseService[User]):
+    """Gestion métier des utilisateurs."""
 
     def __init__(self) -> None:
-        super().__init__(Patient)
+        super().__init__(UserRepository())
 
-    def get_by_medical_record_number(
+    def get_by_email(
         self,
         db: Session,
-        medical_record_number: str,
-    ) -> Patient | None:
-        statement = select(Patient).where(
-            Patient.medical_record_number == medical_record_number
-        )
-        return db.scalar(statement)
+        email: str,
+    ) -> User | None:
+        return self.repository.get_by_email(db, email)
 
-    def get_by_name(
+    def email_exists(
         self,
         db: Session,
-        first_name: str,
-        last_name: str,
-    ) -> list[Patient]:
-        statement = select(Patient).where(
-            Patient.first_name.ilike(f"%{first_name}%"),
-            Patient.last_name.ilike(f"%{last_name}%"),
-        )
-        return list(db.scalars(statement).all())
-
-    def medical_record_number_exists(
-        self,
-        db: Session,
-        medical_record_number: str,
+        email: str,
     ) -> bool:
-        statement = select(Patient.id).where(
-            Patient.medical_record_number == medical_record_number
-        )
-        return db.scalar(statement) is not None
+        return self.repository.email_exists(db, email)
 '@
 
-"professional_repository.py" = @'
-# Fichier : backend/app/repositories/professional_repository.py
+$Files["organization_service.py"] = @'
+# Fichier : backend/app/services/organization_service.py
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Professional
-from app.repositories.base import BaseRepository
+from app.models.organization import Organization
+from app.repositories.organization_repository import OrganizationRepository
+from app.services.base_service import BaseService
 
 
-class ProfessionalRepository(BaseRepository[Professional]):
-
-    def __init__(self) -> None:
-        super().__init__(Professional)
-
-    def get_by_user_id(
-        self,
-        db: Session,
-        user_id: str,
-    ) -> Professional | None:
-        statement = select(Professional).where(
-            Professional.user_id == user_id
-        )
-        return db.scalar(statement)
-
-    def get_by_professional_number(
-        self,
-        db: Session,
-        professional_number: str,
-    ) -> Professional | None:
-        statement = select(Professional).where(
-            Professional.professional_number == professional_number
-        )
-        return db.scalar(statement)
-
-    def professional_number_exists(
-        self,
-        db: Session,
-        professional_number: str,
-    ) -> bool:
-        statement = select(Professional.id).where(
-            Professional.professional_number == professional_number
-        )
-        return db.scalar(statement) is not None
-
-    def get_by_verification_status(
-        self,
-        db: Session,
-        verification_status,
-    ) -> list[Professional]:
-        statement = select(Professional).where(
-            Professional.verification_status == verification_status
-        )
-        return list(db.scalars(statement).all())
-'@
-
-"organization_repository.py" = @'
-# Fichier : backend/app/repositories/organization_repository.py
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from app.models import Organization
-from app.repositories.base import BaseRepository
-
-
-class OrganizationRepository(BaseRepository[Organization]):
+class OrganizationService(BaseService[Organization]):
+    """Gestion métier des établissements de santé."""
 
     def __init__(self) -> None:
-        super().__init__(Organization)
+        super().__init__(OrganizationRepository())
 
     def get_by_name(
         self,
         db: Session,
         name: str,
     ) -> list[Organization]:
-        statement = select(Organization).where(
-            Organization.name.ilike(f"%{name}%")
-        )
-        return list(db.scalars(statement).all())
+        return self.repository.get_by_name(db, name)
 
     def get_by_registration_number(
         self,
         db: Session,
         registration_number: str,
     ) -> Organization | None:
-        statement = select(Organization).where(
-            Organization.registration_number == registration_number
+        return self.repository.get_by_registration_number(
+            db,
+            registration_number,
         )
-        return db.scalar(statement)
 
     def registration_number_exists(
         self,
         db: Session,
         registration_number: str,
     ) -> bool:
-        statement = select(Organization.id).where(
-            Organization.registration_number == registration_number
+        return self.repository.registration_number_exists(
+            db,
+            registration_number,
         )
-        return db.scalar(statement) is not None
 '@
 
-"appointment_repository.py" = @'
-# Fichier : backend/app/repositories/appointment_repository.py
+$Files["professional_service.py"] = @'
+# Fichier : backend/app/services/professional_service.py
 
-from datetime import datetime
-
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Appointment
-from app.repositories.base import BaseRepository
+from app.models.professional import Professional
+from app.repositories.professional_repository import ProfessionalRepository
+from app.services.base_service import BaseService
 
 
-class AppointmentRepository(BaseRepository[Appointment]):
+class ProfessionalService(BaseService[Professional]):
+    """Gestion métier des professionnels de santé."""
 
     def __init__(self) -> None:
-        super().__init__(Appointment)
+        super().__init__(ProfessionalRepository())
 
-    def get_by_patient(
+    def get_by_user_id(
         self,
         db: Session,
-        patient_id: str,
-        *,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[Appointment]:
-        statement = (
-            select(Appointment)
-            .where(Appointment.patient_id == patient_id)
-            .order_by(Appointment.scheduled_start.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-        return list(db.scalars(statement).all())
+        user_id: str,
+    ) -> Professional | None:
+        return self.repository.get_by_user_id(db, user_id)
 
-    def get_by_professional(
+    def get_by_professional_number(
         self,
         db: Session,
-        professional_id: str,
-        *,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[Appointment]:
-        statement = (
-            select(Appointment)
-            .where(Appointment.professional_id == professional_id)
-            .order_by(Appointment.scheduled_start.asc())
-            .offset(skip)
-            .limit(limit)
+        professional_number: str,
+    ) -> Professional | None:
+        return self.repository.get_by_professional_number(
+            db,
+            professional_number,
         )
-        return list(db.scalars(statement).all())
 
-    def get_between_dates(
+    def professional_number_exists(
         self,
         db: Session,
-        start: datetime,
-        end: datetime,
-    ) -> list[Appointment]:
-        statement = (
-            select(Appointment)
-            .where(
-                Appointment.scheduled_start >= start,
-                Appointment.scheduled_start < end,
-            )
-            .order_by(Appointment.scheduled_start.asc())
+        professional_number: str,
+    ) -> bool:
+        return self.repository.professional_number_exists(
+            db,
+            professional_number,
         )
-        return list(db.scalars(statement).all())
-
-    def get_by_status(
-        self,
-        db: Session,
-        status,
-        *,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[Appointment]:
-        statement = (
-            select(Appointment)
-            .where(Appointment.status == status)
-            .order_by(Appointment.scheduled_start.asc())
-            .offset(skip)
-            .limit(limit)
-        )
-        return list(db.scalars(statement).all())
 '@
 
-"consultation_repository.py" = @'
-# Fichier : backend/app/repositories/consultation_repository.py
+$Files["patient_service.py"] = @'
+# Fichier : backend/app/services/patient_service.py
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Consultation
-from app.repositories.base import BaseRepository
+from app.models.patient import Patient
+from app.repositories.patient_repository import PatientRepository
+from app.services.base_service import BaseService
 
 
-class ConsultationRepository(BaseRepository[Consultation]):
+class PatientService(BaseService[Patient]):
+    """Gestion métier des patients."""
 
     def __init__(self) -> None:
-        super().__init__(Consultation)
+        super().__init__(PatientRepository())
 
-    def get_by_appointment(
+    def get_by_medical_record_number(
+        self,
+        db: Session,
+        medical_record_number: str,
+    ) -> Patient | None:
+        return self.repository.get_by_medical_record_number(
+            db,
+            medical_record_number,
+        )
+'@
+
+$Files["appointment_service.py"] = @'
+# Fichier : backend/app/services/appointment_service.py
+
+from sqlalchemy.orm import Session
+
+from app.models.appointment import Appointment
+from app.repositories.appointment_repository import AppointmentRepository
+from app.services.base_service import BaseService
+
+
+class AppointmentService(BaseService[Appointment]):
+    """Gestion métier des rendez-vous."""
+
+    def __init__(self) -> None:
+        super().__init__(AppointmentRepository())
+
+    def create_appointment(
+        self,
+        db: Session,
+        obj_in: dict,
+    ) -> Appointment:
+        return self.create(db, obj_in)
+
+    def get_appointment(
         self,
         db: Session,
         appointment_id: str,
-    ) -> Consultation | None:
-        statement = select(Consultation).where(
-            Consultation.appointment_id == appointment_id
-        )
-        return db.scalar(statement)
-
-    def get_by_patient(
-        self,
-        db: Session,
-        patient_id: str,
-        *,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[Consultation]:
-        statement = (
-            select(Consultation)
-            .where(Consultation.patient_id == patient_id)
-            .order_by(Consultation.started_at.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-        return list(db.scalars(statement).all())
-
-    def get_by_professional(
-        self,
-        db: Session,
-        professional_id: str,
-        *,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[Consultation]:
-        statement = (
-            select(Consultation)
-            .where(Consultation.professional_id == professional_id)
-            .order_by(Consultation.started_at.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-        return list(db.scalars(statement).all())
+    ) -> Appointment | None:
+        return self.get_by_id(db, appointment_id)
 '@
 
-"medical_record_repository.py" = @'
-# Fichier : backend/app/repositories/medical_record_repository.py
+$Files["consultation_service.py"] = @'
+# Fichier : backend/app/services/consultation_service.py
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import MedicalRecord
-from app.repositories.base import BaseRepository
+from app.models.consultation import Consultation
+from app.repositories.consultation_repository import ConsultationRepository
+from app.services.base_service import BaseService
 
 
-class MedicalRecordRepository(BaseRepository[MedicalRecord]):
+class ConsultationService(BaseService[Consultation]):
+    """Gestion métier des consultations."""
 
     def __init__(self) -> None:
-        super().__init__(MedicalRecord)
+        super().__init__(ConsultationRepository())
+
+    def create_consultation(
+        self,
+        db: Session,
+        obj_in: dict,
+    ) -> Consultation:
+        return self.create(db, obj_in)
+
+    def get_consultation(
+        self,
+        db: Session,
+        consultation_id: str,
+    ) -> Consultation | None:
+        return self.get_by_id(db, consultation_id)
+'@
+
+$Files["medical_record_service.py"] = @'
+# Fichier : backend/app/services/medical_record_service.py
+
+from sqlalchemy.orm import Session
+
+from app.models.medical_record import MedicalRecord
+from app.repositories.medical_record_repository import MedicalRecordRepository
+from app.services.base_service import BaseService
+
+
+class MedicalRecordService(BaseService[MedicalRecord]):
+    """Gestion métier des dossiers médicaux."""
+
+    def __init__(self) -> None:
+        super().__init__(MedicalRecordRepository())
 
     def get_by_patient(
         self,
         db: Session,
         patient_id: str,
     ) -> MedicalRecord | None:
-        statement = select(MedicalRecord).where(
-            MedicalRecord.patient_id == patient_id
-        )
-        return db.scalar(statement)
+        return self.repository.get_by_patient(db, patient_id)
 
     def get_by_record_number(
         self,
         db: Session,
         record_number: str,
     ) -> MedicalRecord | None:
-        statement = select(MedicalRecord).where(
-            MedicalRecord.record_number == record_number
+        return self.repository.get_by_record_number(
+            db,
+            record_number,
         )
-        return db.scalar(statement)
-
-    def record_number_exists(
-        self,
-        db: Session,
-        record_number: str,
-    ) -> bool:
-        statement = select(MedicalRecord.id).where(
-            MedicalRecord.record_number == record_number
-        )
-        return db.scalar(statement) is not None
 '@
 
-"__init__.py" = @'
-# Fichier : backend/app/repositories/__init__.py
+$Files["__init__.py"] = @'
+# Fichier : backend/app/services/__init__.py
 
-from app.repositories.appointment_repository import AppointmentRepository
-from app.repositories.base import BaseRepository
-from app.repositories.consultation_repository import ConsultationRepository
-from app.repositories.medical_record_repository import MedicalRecordRepository
-from app.repositories.organization_repository import OrganizationRepository
-from app.repositories.patient_repository import PatientRepository
-from app.repositories.professional_repository import ProfessionalRepository
-from app.repositories.user_repository import UserRepository
+from app.services.appointment_service import AppointmentService
+from app.services.consultation_service import ConsultationService
+from app.services.medical_record_service import MedicalRecordService
+from app.services.organization_service import OrganizationService
+from app.services.patient_service import PatientService
+from app.services.professional_service import ProfessionalService
+from app.services.user_service import UserService
 
 __all__ = [
-    "BaseRepository",
-    "UserRepository",
-    "PatientRepository",
-    "ProfessionalRepository",
-    "OrganizationRepository",
-    "AppointmentRepository",
-    "ConsultationRepository",
-    "MedicalRecordRepository",
+    "AppointmentService",
+    "ConsultationService",
+    "MedicalRecordService",
+    "OrganizationService",
+    "PatientService",
+    "ProfessionalService",
+    "UserService",
 ]
 '@
+
+foreach ($File in $Files.Keys) {
+    $FilePath = Join-Path $ServicesPath $File
+
+    Set-Content `
+        -Path $FilePath `
+        -Value $Files[$File] `
+        -Encoding UTF8
+
+    Write-Host "Créé : $FilePath" -ForegroundColor Green
 }
 
-# Ecriture effective des fichiers
-foreach ($Entry in $Files.GetEnumerator()) {
-    $FilePath = Join-Path $RepositoriesPath $Entry.Key
-    Set-Content -LiteralPath $FilePath -Value $Entry.Value -Encoding UTF8
-    Write-Host "Cree : $($Entry.Key)" -ForegroundColor Green
-}
-
-# Verification des fichiers et de leur contenu
-$Errors = @()
-
-foreach ($FileName in $Files.Keys) {
-    $FilePath = Join-Path $RepositoriesPath $FileName
-
-    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
-        $Errors += "$FileName : fichier absent"
-        continue
-    }
-
-    $Content = Get-Content -LiteralPath $FilePath -Raw
-
-    if ([string]::IsNullOrWhiteSpace($Content)) {
-        $Errors += "$FileName : fichier vide"
-    }
-}
-
-if ($Errors.Count -gt 0) {
-    Write-Host "`nERREURS :" -ForegroundColor Red
-    $Errors | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-    exit 1
-}
-
-Write-Host "`nLes 9 fichiers ont ete crees et contiennent du code." -ForegroundColor Green
-
-Get-ChildItem -LiteralPath $RepositoriesPath -File |
-    Where-Object { $_.Name -in $Files.Keys } |
-    Select-Object Name, Length |
-    Format-Table -AutoSize
-
-Write-Host "Creation terminee." -ForegroundColor Green
+Write-Host ""
+Write-Host "Couche Services créée avec succès." -ForegroundColor Cyan
+Write-Host "Nombre de fichiers : $($Files.Count)" -ForegroundColor Green
