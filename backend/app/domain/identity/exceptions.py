@@ -16,11 +16,11 @@ class AccountNotFoundError(IdentityDomainError):
 
 
 class AccountNotActiveError(IdentityDomainError):
-    """Le compte ne peut pas effectuer cette opÃ©ration."""
+    """Le compte n'est pas actif."""
 
 
 class EmailNotVerifiedError(IdentityDomainError):
-    """L'adresse e-mail du compte n'est pas vÃ©rifiÃ©e."""
+    """L'adresse e-mail n'est pas vÃ©rifiÃ©e."""
 
 
 class InvalidCredentialsError(IdentityDomainError):
@@ -29,3 +29,7 @@ class InvalidCredentialsError(IdentityDomainError):
 
 class PasswordPolicyError(IdentityDomainError):
     """Le mot de passe ne respecte pas les rÃ¨gles de sÃ©curitÃ©."""
+
+
+class InvalidAccountTransitionError(IdentityDomainError):
+    """La transition demandÃ©e est interdite."""

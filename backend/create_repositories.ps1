@@ -1,18 +1,14 @@
 
-# Fichier : scripts/create_identity_domain.ps1
+# Fichier : scripts/create_identity_use_cases.ps1
 
 $ErrorActionPreference = "Stop"
 
 $directory = "backend\app\domain\identity"
+$useCasesDirectory = Join-Path $directory "use_cases"
 
-New-Item -ItemType Directory -Path $directory -Force | Out-Null
+New-Item -ItemType Directory -Path $useCasesDirectory -Force | Out-Null
 
 $files = @{
-    "__init__.py" = @'
-# Fichier : backend/app/domain/identity/__init__.py
-
-"""Domaine métier de gestion des identités."""
-'@
 
     "exceptions.py" = @'
 # Fichier : backend/app/domain/identity/exceptions.py
@@ -33,11 +29,11 @@ class AccountNotFoundError(IdentityDomainError):
 
 
 class AccountNotActiveError(IdentityDomainError):
-    """Le compte ne peut pas effectuer cette opération."""
+    """Le compte n'est pas actif."""
 
 
 class EmailNotVerifiedError(IdentityDomainError):
-    """L'adresse e-mail du compte n'est pas vérifiée."""
+    """L'adresse e-mail n'est pas vérifiée."""
 
 
 class InvalidCredentialsError(IdentityDomainError):
@@ -46,59 +42,164 @@ class InvalidCredentialsError(IdentityDomainError):
 
 class PasswordPolicyError(IdentityDomainError):
     """Le mot de passe ne respecte pas les règles de sécurité."""
+
+
+class InvalidAccountTransitionError(IdentityDomainError):
+    """La transition demandée est interdite."""
 '@
 
-    "policies.py" = @'
-# Fichier : backend/app/domain/identity/policies.py
+    "use_cases\__init__.py" = @'
+# Fichier : backend/app/domain/identity/use_cases/__init__.py
 
-"""Règles métier relatives aux comptes utilisateurs."""
+"""Cas d'utilisation du domaine Identity."""
 
-from app.models.user import UserStatus
+from app.domain.identity.use_cases.activate_account import ActivateAccount
+from app.domain.identity.use_cases.suspend_account import SuspendAccount
+from app.domain.identity.use_cases.disable_account import DisableAccount
+
+__all__ = [
+    "ActivateAccount",
+    "SuspendAccount",
+    "DisableAccount",
+]
+'@
+
+    "use_cases\activate_account.py" = @'
+# Fichier : backend/app/domain/identity/use_cases/activate_account.py
+
+"""Cas d'utilisation : activation d'un compte."""
+
+from sqlalchemy.orm import Session
+
+from app.domain.identity.exceptions import (
+    AccountNotFoundError,
+    InvalidAccountTransitionError,
+)
+from app.domain.identity.policies import IdentityPolicies
+from app.models.user import User, UserStatus
+from app.services.user_service import UserService
 
 
-class IdentityPolicies:
-    """Politiques métier applicables aux identités."""
+class ActivateAccount:
+    """Active un compte utilisateur en attente."""
 
-    @staticmethod
-    def can_authenticate(
-        status: UserStatus,
-        is_email_verified: bool,
-    ) -> bool:
-        """Détermine si un compte peut être utilisé pour se connecter."""
+    def __init__(self) -> None:
+        self.user_service = UserService()
 
-        return (
-            status == UserStatus.ACTIVE
-            and is_email_verified
+    def execute(self, db: Session, user_id: str) -> User:
+        user = self.user_service.get_by_id(db, user_id)
+
+        if user is None:
+            raise AccountNotFoundError(
+                f"Compte utilisateur introuvable : {user_id}"
+            )
+
+        if not IdentityPolicies.can_activate(user.status):
+            raise InvalidAccountTransitionError(
+                f"Impossible d'activer un compte avec le statut {user.status.value}."
+            )
+
+        return self.user_service.update(
+            db,
+            db_obj=user,
+            obj_in={"status": UserStatus.ACTIVE},
         )
+'@
 
-    @staticmethod
-    def can_activate(status: UserStatus) -> bool:
-        """Détermine si un compte peut être activé."""
+    "use_cases\suspend_account.py" = @'
+# Fichier : backend/app/domain/identity/use_cases/suspend_account.py
 
-        return status == UserStatus.PENDING
+"""Cas d'utilisation : suspension d'un compte."""
 
-    @staticmethod
-    def can_suspend(status: UserStatus) -> bool:
-        """Détermine si un compte peut être suspendu."""
+from sqlalchemy.orm import Session
 
-        return status == UserStatus.ACTIVE
+from app.domain.identity.exceptions import (
+    AccountNotFoundError,
+    InvalidAccountTransitionError,
+)
+from app.domain.identity.policies import IdentityPolicies
+from app.models.user import User, UserStatus
+from app.services.user_service import UserService
 
-    @staticmethod
-    def can_disable(status: UserStatus) -> bool:
-        """Détermine si un compte peut être désactivé."""
 
-        return status in (
-            UserStatus.PENDING,
-            UserStatus.ACTIVE,
-            UserStatus.SUSPENDED,
+class SuspendAccount:
+    """Suspend un compte utilisateur actif."""
+
+    def __init__(self) -> None:
+        self.user_service = UserService()
+
+    def execute(self, db: Session, user_id: str) -> User:
+        user = self.user_service.get_by_id(db, user_id)
+
+        if user is None:
+            raise AccountNotFoundError(
+                f"Compte utilisateur introuvable : {user_id}"
+            )
+
+        if not IdentityPolicies.can_suspend(user.status):
+            raise InvalidAccountTransitionError(
+                f"Impossible de suspendre un compte avec le statut {user.status.value}."
+            )
+
+        return self.user_service.update(
+            db,
+            db_obj=user,
+            obj_in={"status": UserStatus.SUSPENDED},
+        )
+'@
+
+    "use_cases\disable_account.py" = @'
+# Fichier : backend/app/domain/identity/use_cases/disable_account.py
+
+"""Cas d'utilisation : désactivation d'un compte."""
+
+from sqlalchemy.orm import Session
+
+from app.domain.identity.exceptions import (
+    AccountNotFoundError,
+    InvalidAccountTransitionError,
+)
+from app.domain.identity.policies import IdentityPolicies
+from app.models.user import User, UserStatus
+from app.services.user_service import UserService
+
+
+class DisableAccount:
+    """Désactive un compte utilisateur."""
+
+    def __init__(self) -> None:
+        self.user_service = UserService()
+
+    def execute(self, db: Session, user_id: str) -> User:
+        user = self.user_service.get_by_id(db, user_id)
+
+        if user is None:
+            raise AccountNotFoundError(
+                f"Compte utilisateur introuvable : {user_id}"
+            )
+
+        if not IdentityPolicies.can_disable(user.status):
+            raise InvalidAccountTransitionError(
+                f"Impossible de désactiver un compte avec le statut {user.status.value}."
+            )
+
+        return self.user_service.update(
+            db,
+            db_obj=user,
+            obj_in={"status": UserStatus.DISABLED},
         )
 '@
 }
 
-foreach ($file in $files.GetEnumerator()) {
-    $path = Join-Path $directory $file.Key
-    Set-Content -Path $path -Value $file.Value -Encoding UTF8
+foreach ($entry in $files.GetEnumerator()) {
+    $path = Join-Path $directory $entry.Key
+    $parent = Split-Path $path -Parent
+
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
+
+    Set-Content -Path $path -Value $entry.Value -Encoding UTF8
+
     Write-Host "Cree : $path" -ForegroundColor Green
 }
 
-Write-Host "`nDomaine Identity cree." -ForegroundColor Cyan
+Write-Host "`nCas d'utilisation Identity crees." -ForegroundColor Cyan
