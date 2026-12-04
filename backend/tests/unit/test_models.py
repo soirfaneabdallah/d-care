@@ -36,6 +36,7 @@ EXPECTED_TABLES = {
     "vital_signs",
     "medical_documents",
     "medical_prescriptions",
+    "medical_events",
     "prescription_items",
     "consultation_notes",
     "consultation_diagnoses",
@@ -44,7 +45,10 @@ EXPECTED_TABLES = {
     "care_plan_items",
     "medical_referrals",
     "medical_events",
+    "email_verification_tokens",
+    
 }
+
 
 
 # ============================================================
@@ -84,7 +88,7 @@ def test_all_models_are_imported():
 
     assert actual_tables == EXPECTED_TABLES
 
-    assert len(actual_tables) == 26
+    assert len(actual_tables) == 27
 
 
 def test_sqlalchemy_mappers_configuration():
@@ -376,7 +380,7 @@ def test_complete_model_metadata():
 
     configure_mappers()
 
-    assert len(Base.metadata.tables) == 26
+    assert len(Base.metadata.tables) == 27
 
     for table in Base.metadata.tables.values():
         assert table.name

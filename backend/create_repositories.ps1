@@ -1,205 +1,203 @@
 
-# Fichier : scripts/create_identity_use_cases.ps1
+# Fichier : backend/create_send_email_verification_tests.ps1
+# Description : Création des tests unitaires de SendEmailVerification
 
-$ErrorActionPreference = "Stop"
+Set-Location -LiteralPath $PSScriptRoot
 
-$directory = "backend\app\domain\identity"
-$useCasesDirectory = Join-Path $directory "use_cases"
+$testFile = Join-Path $PSScriptRoot "tests\unit\test_send_email_verification.py"
 
-New-Item -ItemType Directory -Path $useCasesDirectory -Force | Out-Null
+$testContent = @'
+# Fichier : backend/tests/unit/test_send_email_verification.py
+# Description : Tests unitaires du cas d'utilisation d'envoi de vérification
 
-$files = @{
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
-    "exceptions.py" = @'
-# Fichier : backend/app/domain/identity/exceptions.py
+import pytest
 
-"""Exceptions métier du domaine Identity."""
-
-
-class IdentityDomainError(Exception):
-    """Exception de base du domaine Identity."""
-
-
-class AccountAlreadyExistsError(IdentityDomainError):
-    """Un compte avec cette identité existe déjà."""
+from app.core.config import Settings
+from app.domain.identity.exceptions import AccountNotFoundError
+from app.domain.identity.use_cases import send_email_verification as module
 
 
-class AccountNotFoundError(IdentityDomainError):
-    """Le compte demandé est introuvable."""
+def make_settings(frontend_base_url="http://localhost:3000"):
+    """Construit une configuration isolée pour les tests."""
+
+    return Settings(
+        _env_file=None,
+        frontend_base_url=frontend_base_url,
+    )
 
 
-class AccountNotActiveError(IdentityDomainError):
-    """Le compte n'est pas actif."""
+def make_user():
+    """Construit un utilisateur fictif."""
+
+    return SimpleNamespace(
+        id="user-123",
+        email="patient@example.com",
+        first_name="Ali",
+    )
 
 
-class EmailNotVerifiedError(IdentityDomainError):
-    """L'adresse e-mail n'est pas vérifiée."""
+def test_missing_user_raises_account_not_found(monkeypatch):
+    """Un compte inexistant ne doit pas générer ni envoyer de jeton."""
+
+    user_service = MagicMock()
+    user_service.get_by_id.return_value = None
+
+    generator = MagicMock()
+    email_service = MagicMock()
+
+    monkeypatch.setattr(module, "UserService", lambda: user_service)
+    monkeypatch.setattr(
+        module,
+        "GenerateEmailVerification",
+        lambda: generator,
+    )
+
+    use_case = module.SendEmailVerification(
+        email_service=email_service,
+        app_settings=make_settings(),
+    )
+
+    db = MagicMock()
+
+    with pytest.raises(AccountNotFoundError):
+        use_case.execute(db, "user-inexistant")
+
+    user_service.get_by_id.assert_called_once_with(
+        db,
+        "user-inexistant",
+    )
+    generator.execute.assert_not_called()
+    email_service.send_verification_email.assert_not_called()
 
 
-class InvalidCredentialsError(IdentityDomainError):
-    """Les identifiants fournis sont invalides."""
+def test_success_generates_token_before_sending_email(monkeypatch):
+    """Le jeton doit être généré avant l'envoi de l'e-mail."""
+
+    events = []
+
+    user_service = MagicMock()
+    user_service.get_by_id.return_value = make_user()
+
+    generator = MagicMock()
+
+    def generate_token(db, user_id):
+        events.append("generation")
+        return "token-test"
+
+    generator.execute.side_effect = generate_token
+
+    email_service = MagicMock()
+
+    def send_email(**kwargs):
+        events.append("envoi")
+
+    email_service.send_verification_email.side_effect = send_email
+
+    monkeypatch.setattr(module, "UserService", lambda: user_service)
+    monkeypatch.setattr(
+        module,
+        "GenerateEmailVerification",
+        lambda: generator,
+    )
+
+    db = MagicMock()
+
+    use_case = module.SendEmailVerification(
+        email_service=email_service,
+        app_settings=make_settings("http://localhost:3000/"),
+    )
+
+    use_case.execute(db, "user-123")
+
+    assert events == ["generation", "envoi"]
+
+    generator.execute.assert_called_once_with(db, "user-123")
+
+    email_service.send_verification_email.assert_called_once_with(
+        recipient="patient@example.com",
+        first_name="Ali",
+        verification_url=(
+            "http://localhost:3000/verify-email?token=token-test"
+        ),
+    )
 
 
-class PasswordPolicyError(IdentityDomainError):
-    """Le mot de passe ne respecte pas les règles de sécurité."""
+def test_verification_token_is_url_encoded(monkeypatch):
+    """Les caractères spéciaux du jeton doivent être encodés dans l'URL."""
+
+    user_service = MagicMock()
+    user_service.get_by_id.return_value = make_user()
+
+    generator = MagicMock()
+    generator.execute.return_value = "abc+/="
+
+    email_service = MagicMock()
+
+    monkeypatch.setattr(module, "UserService", lambda: user_service)
+    monkeypatch.setattr(
+        module,
+        "GenerateEmailVerification",
+        lambda: generator,
+    )
+
+    use_case = module.SendEmailVerification(
+        email_service=email_service,
+        app_settings=make_settings(),
+    )
+
+    use_case.execute(MagicMock(), "user-123")
+
+    email_service.send_verification_email.assert_called_once_with(
+        recipient="patient@example.com",
+        first_name="Ali",
+        verification_url=(
+            "http://localhost:3000/verify-email?token=abc%2B%2F%3D"
+        ),
+    )
 
 
-class InvalidAccountTransitionError(IdentityDomainError):
-    """La transition demandée est interdite."""
+def test_email_error_is_propagated_after_token_generation(monkeypatch):
+    """Une erreur d'envoi ne doit pas masquer l'erreur SMTP."""
+
+    user_service = MagicMock()
+    user_service.get_by_id.return_value = make_user()
+
+    generator = MagicMock()
+    generator.execute.return_value = "token-test"
+
+    email_service = MagicMock()
+    email_service.send_verification_email.side_effect = (
+        RuntimeError("Erreur SMTP")
+    )
+
+    monkeypatch.setattr(module, "UserService", lambda: user_service)
+    monkeypatch.setattr(
+        module,
+        "GenerateEmailVerification",
+        lambda: generator,
+    )
+
+    use_case = module.SendEmailVerification(
+        email_service=email_service,
+        app_settings=make_settings(),
+    )
+
+    with pytest.raises(RuntimeError, match="Erreur SMTP"):
+        use_case.execute(MagicMock(), "user-123")
+
+    generator.execute.assert_called_once()
+    email_service.send_verification_email.assert_called_once()
 '@
 
-    "use_cases\__init__.py" = @'
-# Fichier : backend/app/domain/identity/use_cases/__init__.py
+$directory = Split-Path -Parent $testFile
 
-"""Cas d'utilisation du domaine Identity."""
-
-from app.domain.identity.use_cases.activate_account import ActivateAccount
-from app.domain.identity.use_cases.suspend_account import SuspendAccount
-from app.domain.identity.use_cases.disable_account import DisableAccount
-
-__all__ = [
-    "ActivateAccount",
-    "SuspendAccount",
-    "DisableAccount",
-]
-'@
-
-    "use_cases\activate_account.py" = @'
-# Fichier : backend/app/domain/identity/use_cases/activate_account.py
-
-"""Cas d'utilisation : activation d'un compte."""
-
-from sqlalchemy.orm import Session
-
-from app.domain.identity.exceptions import (
-    AccountNotFoundError,
-    InvalidAccountTransitionError,
-)
-from app.domain.identity.policies import IdentityPolicies
-from app.models.user import User, UserStatus
-from app.services.user_service import UserService
-
-
-class ActivateAccount:
-    """Active un compte utilisateur en attente."""
-
-    def __init__(self) -> None:
-        self.user_service = UserService()
-
-    def execute(self, db: Session, user_id: str) -> User:
-        user = self.user_service.get_by_id(db, user_id)
-
-        if user is None:
-            raise AccountNotFoundError(
-                f"Compte utilisateur introuvable : {user_id}"
-            )
-
-        if not IdentityPolicies.can_activate(user.status):
-            raise InvalidAccountTransitionError(
-                f"Impossible d'activer un compte avec le statut {user.status.value}."
-            )
-
-        return self.user_service.update(
-            db,
-            db_obj=user,
-            obj_in={"status": UserStatus.ACTIVE},
-        )
-'@
-
-    "use_cases\suspend_account.py" = @'
-# Fichier : backend/app/domain/identity/use_cases/suspend_account.py
-
-"""Cas d'utilisation : suspension d'un compte."""
-
-from sqlalchemy.orm import Session
-
-from app.domain.identity.exceptions import (
-    AccountNotFoundError,
-    InvalidAccountTransitionError,
-)
-from app.domain.identity.policies import IdentityPolicies
-from app.models.user import User, UserStatus
-from app.services.user_service import UserService
-
-
-class SuspendAccount:
-    """Suspend un compte utilisateur actif."""
-
-    def __init__(self) -> None:
-        self.user_service = UserService()
-
-    def execute(self, db: Session, user_id: str) -> User:
-        user = self.user_service.get_by_id(db, user_id)
-
-        if user is None:
-            raise AccountNotFoundError(
-                f"Compte utilisateur introuvable : {user_id}"
-            )
-
-        if not IdentityPolicies.can_suspend(user.status):
-            raise InvalidAccountTransitionError(
-                f"Impossible de suspendre un compte avec le statut {user.status.value}."
-            )
-
-        return self.user_service.update(
-            db,
-            db_obj=user,
-            obj_in={"status": UserStatus.SUSPENDED},
-        )
-'@
-
-    "use_cases\disable_account.py" = @'
-# Fichier : backend/app/domain/identity/use_cases/disable_account.py
-
-"""Cas d'utilisation : désactivation d'un compte."""
-
-from sqlalchemy.orm import Session
-
-from app.domain.identity.exceptions import (
-    AccountNotFoundError,
-    InvalidAccountTransitionError,
-)
-from app.domain.identity.policies import IdentityPolicies
-from app.models.user import User, UserStatus
-from app.services.user_service import UserService
-
-
-class DisableAccount:
-    """Désactive un compte utilisateur."""
-
-    def __init__(self) -> None:
-        self.user_service = UserService()
-
-    def execute(self, db: Session, user_id: str) -> User:
-        user = self.user_service.get_by_id(db, user_id)
-
-        if user is None:
-            raise AccountNotFoundError(
-                f"Compte utilisateur introuvable : {user_id}"
-            )
-
-        if not IdentityPolicies.can_disable(user.status):
-            raise InvalidAccountTransitionError(
-                f"Impossible de désactiver un compte avec le statut {user.status.value}."
-            )
-
-        return self.user_service.update(
-            db,
-            db_obj=user,
-            obj_in={"status": UserStatus.DISABLED},
-        )
-'@
+if (-not (Test-Path $directory)) {
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
 
-foreach ($entry in $files.GetEnumerator()) {
-    $path = Join-Path $directory $entry.Key
-    $parent = Split-Path $path -Parent
+Set-Content -Path $testFile -Value $testContent -Encoding UTF8
 
-    New-Item -ItemType Directory -Path $parent -Force | Out-Null
-
-    Set-Content -Path $path -Value $entry.Value -Encoding UTF8
-
-    Write-Host "Cree : $path" -ForegroundColor Green
-}
-
-Write-Host "`nCas d'utilisation Identity crees." -ForegroundColor Cyan
+Write-Host "Fichier de tests créé : $testFile" -ForegroundColor Green

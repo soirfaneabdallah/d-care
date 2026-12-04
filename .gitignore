@@ -7,6 +7,7 @@
 # Environment variables & secrets
 # ------------------------------
 .env
+.env.dcare
 .env.*
 !.env.example
 *.pem

@@ -1,7 +1,7 @@
-
+﻿
 # ============================================================
 # Fichier : backend/app/models/__init__.py
-# Description : Point central d'enregistrement des modèles
+# Description : Point central d'enregistrement des modÃ¨les
 # SQLAlchemy de D-CARE
 # ============================================================
 
@@ -184,3 +184,7 @@ __all__ = [
     "MedicalEvent",
     "MedicalEventType",
 ]
+
+from app.models.email_verification_token import EmailVerificationToken
+
+__all__.append("EmailVerificationToken")

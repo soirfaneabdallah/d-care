@@ -1,18 +1,16 @@
 ﻿# Fichier : backend/app/domain/identity/exceptions.py
 
-"""Exceptions mÃ©tier du domaine Identity."""
-
 
 class IdentityDomainError(Exception):
-    """Exception de base du domaine Identity."""
+    """Erreur gÃ©nÃ©rale du domaine Identity."""
 
 
 class AccountAlreadyExistsError(IdentityDomainError):
-    """Un compte avec cette identitÃ© existe dÃ©jÃ ."""
+    """Un compte existe dÃ©jÃ  avec cette adresse e-mail."""
 
 
 class AccountNotFoundError(IdentityDomainError):
-    """Le compte demandÃ© est introuvable."""
+    """Le compte demandÃ© n'existe pas."""
 
 
 class AccountNotActiveError(IdentityDomainError):
@@ -24,12 +22,24 @@ class EmailNotVerifiedError(IdentityDomainError):
 
 
 class InvalidCredentialsError(IdentityDomainError):
-    """Les identifiants fournis sont invalides."""
+    """Les identifiants fournis sont incorrects."""
 
 
 class PasswordPolicyError(IdentityDomainError):
-    """Le mot de passe ne respecte pas les rÃ¨gles de sÃ©curitÃ©."""
+    """Le mot de passe ne respecte pas la politique de sÃ©curitÃ©."""
 
 
 class InvalidAccountTransitionError(IdentityDomainError):
     """La transition demandÃ©e est interdite."""
+
+
+class EmailAlreadyVerifiedError(IdentityDomainError):
+    """L'adresse e-mail est dÃ©jÃ  vÃ©rifiÃ©e."""
+
+
+class InvalidEmailVerificationTokenError(IdentityDomainError):
+    """Le jeton est invalide, utilisÃ© ou rÃ©voquÃ©."""
+
+
+class ExpiredEmailVerificationTokenError(IdentityDomainError):
+    """Le jeton de vÃ©rification a expirÃ©."""
