@@ -223,7 +223,10 @@ def refresh_token(
             db,
             payload.refresh_token,
         )
-        return TokenResponse(**tokens)
+        return TokenResponse(
+            **tokens,
+            expires_in=settings.access_token_expire_minutes * 60,
+        )
 
     except RefreshTokenReuseError as exc:
         raise HTTPException(
@@ -271,3 +274,5 @@ def logout(
     return IdentityMessageResponse(
         message="DÃ©connexion effectuÃ©e."
     )
+
+
