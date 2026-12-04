@@ -1,4 +1,5 @@
-﻿# Fichier : backend/tests/unit/test_email_verification.py
+﻿
+# Fichier : backend/tests/unit/test_email_verification.py
 
 import hashlib
 
@@ -35,12 +36,14 @@ def make_user(
 
 def make_token(
     *,
+    token_id="token-123",
     user_id="user-123",
     expires_at=None,
     used_at=None,
     revoked_at=None,
 ):
     return SimpleNamespace(
+        id=token_id,
         user_id=user_id,
         token_hash="stored-hash",
         expires_at=expires_at or (
@@ -69,7 +72,7 @@ def test_generate_email_verification_success(
     db = MagicMock()
     user = make_user()
 
-    user_service_class.return_value.get_by_id.return_value = user
+    user_service_class.return_value.get_by_id_for_update.return_value = user
 
     repository = repository_class.return_value
 
@@ -106,7 +109,7 @@ def test_generate_email_verification_user_not_found(
     repository_class,
 ):
     db = MagicMock()
-    user_service_class.return_value.get_by_id.return_value = None
+    user_service_class.return_value.get_by_id_for_update.return_value = None
 
     use_case = GenerateEmailVerification()
 
@@ -130,7 +133,7 @@ def test_generate_email_verification_already_verified(
 ):
     db = MagicMock()
 
-    user_service_class.return_value.get_by_id.return_value = make_user(
+    user_service_class.return_value.get_by_id_for_update.return_value = make_user(
         verified=True
     )
 
@@ -163,7 +166,7 @@ def test_generate_email_verification_rejects_invalid_duration(
             expires_in_minutes=0,
         )
 
-    user_service_class.return_value.get_by_id.assert_not_called()
+    user_service_class.return_value.get_by_id_for_update.assert_not_called()
     repository_class.return_value.add.assert_not_called()
 
 
@@ -188,8 +191,11 @@ def test_verify_email_success(
     user = make_user(status="pending")
     token = make_token()
 
+    repository = repository_class.return_value
+
     user_service_class.return_value.get_by_id.return_value = user
-    repository_class.return_value.get_by_hash.return_value = token
+    repository.get_by_hash.return_value = token
+    repository.consume_if_active.return_value = True
 
     use_case = VerifyEmail()
 
@@ -199,18 +205,24 @@ def test_verify_email_success(
         raw_token.encode("utf-8")
     ).hexdigest()
 
-    repository_class.return_value.get_by_hash.assert_called_once_with(
+    repository.get_by_hash.assert_called_once_with(
         db,
         expected_hash,
     )
 
+    repository.consume_if_active.assert_called_once()
+
+    consume_args = repository.consume_if_active.call_args.args
+
+    assert consume_args[0] is db
+    assert consume_args[1] == token.id
+    assert isinstance(consume_args[2], datetime)
+
     assert result is user
     assert user.is_email_verified is True
 
-    # La vÃ©rification ne doit pas activer automatiquement le compte.
+    # La vérification ne doit pas activer automatiquement le compte.
     assert user.status == "pending"
-
-    assert token.used_at is not None
 
     db.commit.assert_called_once()
     db.refresh.assert_called_once_with(user)
@@ -331,3 +343,39 @@ def test_verify_email_user_not_found(
 
     db.commit.assert_not_called()
     db.rollback.assert_called_once()
+
+
+@patch(
+    "app.domain.identity.use_cases.verify_email."
+    "EmailVerificationTokenRepository"
+)
+@patch(
+    "app.domain.identity.use_cases.verify_email.UserService"
+)
+def test_verify_email_rejects_token_already_consumed(
+    user_service_class,
+    repository_class,
+):
+    db = MagicMock()
+
+    token = make_token()
+    user = make_user()
+
+    repository = repository_class.return_value
+
+    repository.get_by_hash.return_value = token
+    repository.consume_if_active.return_value = False
+
+    user_service_class.return_value.get_by_id.return_value = user
+
+    use_case = VerifyEmail()
+
+    with pytest.raises(InvalidEmailVerificationTokenError):
+        use_case.execute(db, "valid-token")
+
+    assert user.is_email_verified is False
+
+    repository.consume_if_active.assert_called_once()
+    db.commit.assert_not_called()
+    db.rollback.assert_called_once()
+

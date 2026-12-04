@@ -35,7 +35,7 @@ class GenerateEmailVerification:
         if expires_in_minutes <= 0:
             raise ValueError("La durÃ©e de validitÃ© doit Ãªtre positive.")
 
-        user = self.user_service.get_by_id(db, user_id)
+        user = self.user_service.get_by_id_for_update(db, user_id)
 
         if user is None:
             raise AccountNotFoundError("Compte introuvable.")

@@ -1,203 +1,206 @@
 
-# Fichier : backend/create_send_email_verification_tests.ps1
-# Description : Création des tests unitaires de SendEmailVerification
+# Fichier : backend/create_email_verification_repository_tests.ps1
 
-Set-Location -LiteralPath $PSScriptRoot
+$ErrorActionPreference = "Stop"
 
-$testFile = Join-Path $PSScriptRoot "tests\unit\test_send_email_verification.py"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$target = Join-Path $PSScriptRoot "tests\unit\test_email_verification_token_repository.py"
 
-$testContent = @'
-# Fichier : backend/tests/unit/test_send_email_verification.py
-# Description : Tests unitaires du cas d'utilisation d'envoi de vérification
+$content = @'
+# Fichier : backend/tests/unit/test_email_verification_token_repository.py
 
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import Settings
-from app.domain.identity.exceptions import AccountNotFoundError
-from app.domain.identity.use_cases import send_email_verification as module
+from app.core.database import Base
+from app.models.user import User
+from app.models.email_verification_token import EmailVerificationToken
+from app.repositories.email_verification_token_repository import (
+    EmailVerificationTokenRepository,
+)
 
 
-def make_settings(frontend_base_url="http://localhost:3000"):
-    """Construit une configuration isolée pour les tests."""
+@pytest.fixture
+def db():
+    """Crée une base SQLite isolée pour chaque test."""
 
-    return Settings(
-        _env_file=None,
-        frontend_base_url=frontend_base_url,
+    engine = create_engine("sqlite:///:memory:")
+
+    Base.metadata.create_all(bind=engine)
+
+    TestingSessionLocal = sessionmaker(
+        bind=engine,
+        class_=Session,
+        expire_on_commit=False,
     )
 
+    session = TestingSessionLocal()
 
-def make_user():
-    """Construit un utilisateur fictif."""
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
 
-    return SimpleNamespace(
-        id="user-123",
-        email="patient@example.com",
-        first_name="Ali",
+
+@pytest.fixture
+def repository():
+    return EmailVerificationTokenRepository()
+
+
+@pytest.fixture
+def now():
+    return datetime.now(timezone.utc)
+
+
+def create_token(
+    db: Session,
+    *,
+    expires_at: datetime,
+    used_at: datetime | None = None,
+    revoked_at: datetime | None = None,
+) -> EmailVerificationToken:
+    """Insère un jeton réel dans la base de test."""
+
+    token = EmailVerificationToken(
+        id="token-test-001",
+        user_id="user-test-001",
+        token_hash="hash-test-001",
+        expires_at=expires_at,
+        used_at=used_at,
+        revoked_at=revoked_at,
+        created_at=datetime.now(timezone.utc),
     )
 
+    db.add(token)
+    db.flush()
 
-def test_missing_user_raises_account_not_found(monkeypatch):
-    """Un compte inexistant ne doit pas générer ni envoyer de jeton."""
+    return token
 
-    user_service = MagicMock()
-    user_service.get_by_id.return_value = None
 
-    generator = MagicMock()
-    email_service = MagicMock()
+def test_consume_if_active_consumes_valid_token(db, repository, now):
+    """Un jeton actif et non expiré doit être consommé."""
 
-    monkeypatch.setattr(module, "UserService", lambda: user_service)
-    monkeypatch.setattr(
-        module,
-        "GenerateEmailVerification",
-        lambda: generator,
-    )
-
-    use_case = module.SendEmailVerification(
-        email_service=email_service,
-        app_settings=make_settings(),
-    )
-
-    db = MagicMock()
-
-    with pytest.raises(AccountNotFoundError):
-        use_case.execute(db, "user-inexistant")
-
-    user_service.get_by_id.assert_called_once_with(
+    token = create_token(
         db,
-        "user-inexistant",
-    )
-    generator.execute.assert_not_called()
-    email_service.send_verification_email.assert_not_called()
-
-
-def test_success_generates_token_before_sending_email(monkeypatch):
-    """Le jeton doit être généré avant l'envoi de l'e-mail."""
-
-    events = []
-
-    user_service = MagicMock()
-    user_service.get_by_id.return_value = make_user()
-
-    generator = MagicMock()
-
-    def generate_token(db, user_id):
-        events.append("generation")
-        return "token-test"
-
-    generator.execute.side_effect = generate_token
-
-    email_service = MagicMock()
-
-    def send_email(**kwargs):
-        events.append("envoi")
-
-    email_service.send_verification_email.side_effect = send_email
-
-    monkeypatch.setattr(module, "UserService", lambda: user_service)
-    monkeypatch.setattr(
-        module,
-        "GenerateEmailVerification",
-        lambda: generator,
+        expires_at=now + timedelta(minutes=30),
     )
 
-    db = MagicMock()
-
-    use_case = module.SendEmailVerification(
-        email_service=email_service,
-        app_settings=make_settings("http://localhost:3000/"),
+    result = repository.consume_if_active(
+        db,
+        token.id,
+        now,
     )
 
-    use_case.execute(db, "user-123")
+    db.flush()
+    db.expire(token, ["used_at"])
 
-    assert events == ["generation", "envoi"]
+    assert result is True
+    assert token.used_at is not None
+    assert token.revoked_at is None
 
-    generator.execute.assert_called_once_with(db, "user-123")
 
-    email_service.send_verification_email.assert_called_once_with(
-        recipient="patient@example.com",
-        first_name="Ali",
-        verification_url=(
-            "http://localhost:3000/verify-email?token=token-test"
-        ),
+def test_consume_if_active_rejects_already_used_token(
+    db,
+    repository,
+    now,
+):
+    """Un jeton déjà consommé ne doit pas être consommé une seconde fois."""
+
+    token = create_token(
+        db,
+        expires_at=now + timedelta(minutes=30),
+        used_at=now - timedelta(minutes=1),
     )
 
-
-def test_verification_token_is_url_encoded(monkeypatch):
-    """Les caractères spéciaux du jeton doivent être encodés dans l'URL."""
-
-    user_service = MagicMock()
-    user_service.get_by_id.return_value = make_user()
-
-    generator = MagicMock()
-    generator.execute.return_value = "abc+/="
-
-    email_service = MagicMock()
-
-    monkeypatch.setattr(module, "UserService", lambda: user_service)
-    monkeypatch.setattr(
-        module,
-        "GenerateEmailVerification",
-        lambda: generator,
+    result = repository.consume_if_active(
+        db,
+        token.id,
+        now,
     )
 
-    use_case = module.SendEmailVerification(
-        email_service=email_service,
-        app_settings=make_settings(),
+    assert result is False
+
+
+def test_consume_if_active_rejects_revoked_token(
+    db,
+    repository,
+    now,
+):
+    """Un jeton révoqué ne doit pas être consommé."""
+
+    token = create_token(
+        db,
+        expires_at=now + timedelta(minutes=30),
+        revoked_at=now - timedelta(minutes=1),
     )
 
-    use_case.execute(MagicMock(), "user-123")
-
-    email_service.send_verification_email.assert_called_once_with(
-        recipient="patient@example.com",
-        first_name="Ali",
-        verification_url=(
-            "http://localhost:3000/verify-email?token=abc%2B%2F%3D"
-        ),
+    result = repository.consume_if_active(
+        db,
+        token.id,
+        now,
     )
 
+    assert result is False
 
-def test_email_error_is_propagated_after_token_generation(monkeypatch):
-    """Une erreur d'envoi ne doit pas masquer l'erreur SMTP."""
 
-    user_service = MagicMock()
-    user_service.get_by_id.return_value = make_user()
+def test_consume_if_active_rejects_expired_token(
+    db,
+    repository,
+    now,
+):
+    """Un jeton expiré ne doit pas être consommé."""
 
-    generator = MagicMock()
-    generator.execute.return_value = "token-test"
-
-    email_service = MagicMock()
-    email_service.send_verification_email.side_effect = (
-        RuntimeError("Erreur SMTP")
+    token = create_token(
+        db,
+        expires_at=now - timedelta(minutes=1),
     )
 
-    monkeypatch.setattr(module, "UserService", lambda: user_service)
-    monkeypatch.setattr(
-        module,
-        "GenerateEmailVerification",
-        lambda: generator,
+    result = repository.consume_if_active(
+        db,
+        token.id,
+        now,
     )
 
-    use_case = module.SendEmailVerification(
-        email_service=email_service,
-        app_settings=make_settings(),
+    assert result is False
+
+
+def test_consume_if_active_rejects_second_consumption(
+    db,
+    repository,
+    now,
+):
+    """La deuxième consommation du même jeton doit échouer."""
+
+    token = create_token(
+        db,
+        expires_at=now + timedelta(minutes=30),
     )
 
-    with pytest.raises(RuntimeError, match="Erreur SMTP"):
-        use_case.execute(MagicMock(), "user-123")
+    first_result = repository.consume_if_active(
+        db,
+        token.id,
+        now,
+    )
 
-    generator.execute.assert_called_once()
-    email_service.send_verification_email.assert_called_once()
+    second_result = repository.consume_if_active(
+        db,
+        token.id,
+        now + timedelta(seconds=1),
+    )
+
+    db.flush()
+    db.expire(token, ["used_at"])
+
+    assert first_result is True
+    assert second_result is False
+    assert token.used_at is not None
 '@
 
-$directory = Split-Path -Parent $testFile
+Set-Content -Path $target -Value $content -Encoding UTF8
 
-if (-not (Test-Path $directory)) {
-    New-Item -ItemType Directory -Path $directory -Force | Out-Null
-}
-
-Set-Content -Path $testFile -Value $testContent -Encoding UTF8
-
-Write-Host "Fichier de tests créé : $testFile" -ForegroundColor Green
+Write-Host "Fichier de tests créé : $target" -ForegroundColor Green

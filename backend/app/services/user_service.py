@@ -26,3 +26,12 @@ class UserService(BaseService[User]):
         email: str,
     ) -> bool:
         return self.repository.email_exists(db, email)
+    
+    
+    
+    def get_by_id_for_update(
+        self,
+        db: Session,
+        user_id: str,
+    ) -> User | None:
+        return self.repository.get_by_id_for_update(db, user_id)

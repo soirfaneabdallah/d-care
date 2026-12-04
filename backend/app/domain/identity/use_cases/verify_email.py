@@ -1,4 +1,5 @@
-﻿# Fichier : backend/app/domain/identity/use_cases/verify_email.py
+﻿
+# Fichier : backend/app/domain/identity/use_cases/verify_email.py
 
 import hashlib
 
@@ -18,16 +19,18 @@ from app.services.user_service import UserService
 
 
 class VerifyEmail:
-    """VÃ©rifie une adresse e-mail Ã  partir d'un jeton Ã  usage unique."""
+    """Vérifie une adresse e-mail à partir d'un jeton à usage unique."""
 
     def __init__(self) -> None:
         self.user_service = UserService()
         self.token_repository = EmailVerificationTokenRepository()
 
     def execute(self, db: Session, raw_token: str):
+        """Vérifie et consomme atomiquement un jeton."""
+
         if not raw_token or not raw_token.strip():
             raise InvalidEmailVerificationTokenError(
-                "Jeton de vÃ©rification invalide."
+                "Jeton de vérification invalide."
             )
 
         token_hash = hashlib.sha256(
@@ -42,7 +45,7 @@ class VerifyEmail:
 
             if verification_token is None:
                 raise InvalidEmailVerificationTokenError(
-                    "Jeton de vÃ©rification invalide."
+                    "Jeton de vérification invalide."
                 )
 
             if (
@@ -50,19 +53,20 @@ class VerifyEmail:
                 or verification_token.revoked_at is not None
             ):
                 raise InvalidEmailVerificationTokenError(
-                    "Ce jeton a dÃ©jÃ  Ã©tÃ© utilisÃ© ou rÃ©voquÃ©."
+                    "Ce jeton a déjà été utilisé ou révoqué."
                 )
 
             now = datetime.now(timezone.utc)
             expires_at = verification_token.expires_at
 
-            # SQLite peut restituer des dates sans fuseau horaire.
             if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
+                expires_at = expires_at.replace(
+                    tzinfo=timezone.utc
+                )
 
             if expires_at <= now:
                 raise ExpiredEmailVerificationTokenError(
-                    "Le jeton de vÃ©rification a expirÃ©."
+                    "Le jeton de vérification a expiré."
                 )
 
             user = self.user_service.get_by_id(
@@ -75,10 +79,20 @@ class VerifyEmail:
 
             if user.is_email_verified:
                 raise InvalidEmailVerificationTokenError(
-                    "Cette adresse e-mail est dÃ©jÃ  vÃ©rifiÃ©e."
+                    "Cette adresse e-mail est déjà vérifiée."
                 )
 
-            verification_token.used_at = now
+            consumed = self.token_repository.consume_if_active(
+                db,
+                verification_token.id,
+                now,
+            )
+
+            if not consumed:
+                raise InvalidEmailVerificationTokenError(
+                    "Ce jeton a déjà été utilisé ou révoqué."
+                )
+
             user.is_email_verified = True
 
             db.commit()
