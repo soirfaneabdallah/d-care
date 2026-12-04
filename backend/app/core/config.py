@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
 
+    max_failed_login_attempts: int = 5
+    login_lockout_minutes: int = 15
+
+    redis_url: str = "redis://localhost:6379/0"
+    trusted_proxy_ips: str = ""
+    rate_limit_redis_prefix: str = "dcare:rate-limit"
+
+
+
     # CORS
     cors_origins: str = "http://localhost:3000,http://localhost:8080"
 

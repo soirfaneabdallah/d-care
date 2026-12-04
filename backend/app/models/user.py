@@ -8,6 +8,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import DateTime, Integer
 from sqlalchemy import Boolean, DateTime, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +28,18 @@ class User(Base):
     """Compte de connexion à la plateforme D-CARE."""
 
     __tablename__ = "users"
+
+    failed_login_attempts: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
 
     id: Mapped[str] = mapped_column(
         String(36),

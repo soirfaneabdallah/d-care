@@ -188,3 +188,7 @@ __all__ = [
 from app.models.email_verification_token import EmailVerificationToken
 
 __all__.append("EmailVerificationToken")
+
+from app.models.refresh_token import RefreshToken
+
+__all__.append("RefreshToken")

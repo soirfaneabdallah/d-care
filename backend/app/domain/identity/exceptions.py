@@ -1,4 +1,4 @@
-﻿# Fichier : backend/app/domain/identity/exceptions.py
+# Fichier : backend/app/domain/identity/exceptions.py
 
 
 class IdentityDomainError(Exception):
@@ -43,3 +43,16 @@ class InvalidEmailVerificationTokenError(IdentityDomainError):
 
 class ExpiredEmailVerificationTokenError(IdentityDomainError):
     """Le jeton de vÃ©rification a expirÃ©."""
+
+
+class InvalidRefreshTokenError(IdentityDomainError):
+    """Jeton de renouvellement invalide ou expirÃ©."""
+
+
+class RefreshTokenReuseError(IdentityDomainError):
+    """RÃ©utilisation dÃ©tectÃ©e d'un jeton dÃ©jÃ  consommÃ©."""
+
+
+class AccountLockedError(AccountNotActiveError):
+    """Compte temporairement verrouillÃ© aprÃ¨s plusieurs Ã©checs de connexion."""
+    pass
