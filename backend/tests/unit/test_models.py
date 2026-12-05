@@ -1,6 +1,6 @@
-
+﻿
 # Fichier : backend/tests/unit/test_models.py
-# Description : Tests unitaires des 26 modèles SQLAlchemy de D-CARE
+# Description : Tests unitaires des 26 modÃ¨les SQLAlchemy de D-CARE
 
 import pytest
 
@@ -46,6 +46,7 @@ EXPECTED_TABLES = {
     "medical_referrals",
     "medical_events",
     "email_verification_tokens",
+    "refresh_tokens",
     
 }
 
@@ -78,21 +79,21 @@ def test_database(test_engine):
 
 
 # ============================================================
-# 3. Tests de chargement des modèles
+# 3. Tests de chargement des modÃ¨les
 # ============================================================
 
 def test_all_models_are_imported():
-    """Vérifie que les 26 tables sont enregistrées."""
+    """VÃ©rifie que les 26 tables sont enregistrÃ©es."""
 
     actual_tables = set(Base.metadata.tables.keys())
 
     assert actual_tables == EXPECTED_TABLES
 
-    assert len(actual_tables) == 27
+    assert len(actual_tables) == 28
 
 
 def test_sqlalchemy_mappers_configuration():
-    """Vérifie la configuration des relations SQLAlchemy."""
+    """VÃ©rifie la configuration des relations SQLAlchemy."""
 
     configure_mappers()
 
@@ -106,7 +107,7 @@ def test_sqlalchemy_mappers_configuration():
     sorted(EXPECTED_TABLES),
 )
 def test_table_has_primary_key(table_name):
-    """Chaque table doit posséder une clé primaire."""
+    """Chaque table doit possÃ©der une clÃ© primaire."""
 
     table = Base.metadata.tables[table_name]
 
@@ -118,7 +119,7 @@ def test_table_has_primary_key(table_name):
     sorted(EXPECTED_TABLES),
 )
 def test_table_has_columns(table_name):
-    """Chaque table doit posséder au moins une colonne."""
+    """Chaque table doit possÃ©der au moins une colonne."""
 
     table = Base.metadata.tables[table_name]
 
@@ -130,7 +131,7 @@ def test_table_has_columns(table_name):
     sorted(EXPECTED_TABLES),
 )
 def test_table_foreign_keys_reference_existing_tables(table_name):
-    """Les clés étrangères doivent référencer des tables existantes."""
+    """Les clÃ©s Ã©trangÃ¨res doivent rÃ©fÃ©rencer des tables existantes."""
 
     table = Base.metadata.tables[table_name]
 
@@ -138,12 +139,12 @@ def test_table_foreign_keys_reference_existing_tables(table_name):
         target_table = foreign_key.column.table.name
 
         assert target_table in EXPECTED_TABLES, (
-            f"{table_name} référence une table inconnue : {target_table}"
+            f"{table_name} rÃ©fÃ©rence une table inconnue : {target_table}"
         )
 
 
 def test_all_foreign_keys_have_valid_columns():
-    """Vérifie que les colonnes référencées existent."""
+    """VÃ©rifie que les colonnes rÃ©fÃ©rencÃ©es existent."""
 
     for table in Base.metadata.tables.values():
         for foreign_key in table.foreign_keys:
@@ -152,11 +153,11 @@ def test_all_foreign_keys_have_valid_columns():
 
 
 # ============================================================
-# 5. Tests des contraintes d'intégrité
+# 5. Tests des contraintes d'intÃ©gritÃ©
 # ============================================================
 
 def test_unique_constraints_are_defined():
-    """Vérifie que les contraintes uniques attendues existent."""
+    """VÃ©rifie que les contraintes uniques attendues existent."""
 
     expected_unique_columns = {
         "users": {"email"},
@@ -193,7 +194,7 @@ def test_unique_constraints_are_defined():
 
 
 def test_enum_columns_have_values():
-    """Vérifie que les colonnes Enum possèdent des valeurs."""
+    """VÃ©rifie que les colonnes Enum possÃ¨dent des valeurs."""
 
     enum_columns_found = 0
 
@@ -209,18 +210,18 @@ def test_enum_columns_have_values():
                 assert len(column.type.enums) == len(
                     set(column.type.enums)
                 ), (
-                    f"Valeurs Enum dupliquées : {table.name}.{column.name}"
+                    f"Valeurs Enum dupliquÃ©es : {table.name}.{column.name}"
                 )
 
     assert enum_columns_found > 0
 
 
 # ============================================================
-# 6. Tests de création réelle des tables
+# 6. Tests de crÃ©ation rÃ©elle des tables
 # ============================================================
 
 def test_all_tables_can_be_created(test_database):
-    """Vérifie que SQLite peut créer toutes les tables."""
+    """VÃ©rifie que SQLite peut crÃ©er toutes les tables."""
 
     inspector = inspect(test_database)
 
@@ -230,7 +231,7 @@ def test_all_tables_can_be_created(test_database):
 
 
 def test_created_tables_have_primary_keys(test_database):
-    """Vérifie les clés primaires dans la base créée."""
+    """VÃ©rifie les clÃ©s primaires dans la base crÃ©Ã©e."""
 
     inspector = inspect(test_database)
 
@@ -238,12 +239,12 @@ def test_created_tables_have_primary_keys(test_database):
         primary_key = inspector.get_pk_constraint(table_name)
 
         assert primary_key["constrained_columns"], (
-            f"Clé primaire absente dans {table_name}"
+            f"ClÃ© primaire absente dans {table_name}"
         )
 
 
 def test_created_tables_have_valid_foreign_keys(test_database):
-    """Vérifie les clés étrangères réellement créées."""
+    """VÃ©rifie les clÃ©s Ã©trangÃ¨res rÃ©ellement crÃ©Ã©es."""
 
     inspector = inspect(test_database)
 
@@ -263,7 +264,7 @@ def test_created_tables_have_valid_foreign_keys(test_database):
 # ============================================================
 
 def test_declared_indexes_are_valid():
-    """Vérifie la cohérence des index déclarés."""
+    """VÃ©rifie la cohÃ©rence des index dÃ©clarÃ©s."""
 
     for table in Base.metadata.tables.values():
         for index in table.indexes:
@@ -274,7 +275,7 @@ def test_declared_indexes_are_valid():
 
 
 def test_created_indexes_exist(test_database):
-    """Vérifie que les index sont créés dans SQLite."""
+    """VÃ©rifie que les index sont crÃ©Ã©s dans SQLite."""
 
     inspector = inspect(test_database)
 
@@ -289,7 +290,7 @@ def test_created_indexes_exist(test_database):
 
 
 # ============================================================
-# 8. Tests des relations métier essentielles
+# 8. Tests des relations mÃ©tier essentielles
 # ============================================================
 
 def test_patient_account_references_patient_and_user():
@@ -372,17 +373,20 @@ def test_care_plan_items_reference_care_plans():
 
 
 # ============================================================
-# 9. Test final de cohérence
+# 9. Test final de cohÃ©rence
 # ============================================================
 
 def test_complete_model_metadata():
-    """Vérifie la cohérence générale des métadonnées."""
+    """VÃ©rifie la cohÃ©rence gÃ©nÃ©rale des mÃ©tadonnÃ©es."""
 
     configure_mappers()
 
-    assert len(Base.metadata.tables) == 27
+    assert len(Base.metadata.tables) == 28
 
     for table in Base.metadata.tables.values():
         assert table.name
         assert len(table.columns) > 0
         assert len(table.primary_key.columns) > 0
+
+
+

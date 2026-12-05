@@ -1,274 +1,217 @@
 
-# Fichier : backend/configure_cors.ps1
+# Fichier : backend/tests/integration/test_password_change.py
 
-$ErrorActionPreference = "Stop"
+@'
+# Fichier : backend/tests/integration/test_password_change.py
 
-$patcher = @'
-# Fichier : backend/patch_cors.py
+from datetime import datetime, timezone
+from uuid import uuid4
 
-from pathlib import Path
-import re
-
-path = Path("app/main.py")
-source = path.read_text(encoding="utf-8-sig")
-
-cors_import = "from fastapi.middleware.cors import CORSMiddleware"
-settings_import = "from app.core.config import settings as app_settings"
-
-if cors_import not in source:
-    source = cors_import + "\n" + source
-
-if settings_import not in source:
-    source = settings_import + "\n" + source
-
-registration = """
-# Configuration CORS : origines explicitement autorisees.
-cors_origins = [
-    origin.strip().rstrip("/")
-    for origin in app_settings.cors_origins.split(",")
-    if origin.strip()
-]
-
-if app_settings.environment == "production":
-    if not cors_origins or "*" in cors_origins:
-        raise RuntimeError("Configuration CORS de production invalide.")
-
-    if any(not origin.startswith("https://") for origin in cors_origins):
-        raise RuntimeError(
-            "Toutes les origines CORS de production doivent utiliser HTTPS."
-        )
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=[
-        "Accept",
-        "Authorization",
-        "Content-Type",
-        "Origin",
-        "X-Requested-With",
-    ],
-    expose_headers=[
-        "Retry-After",
-        "X-RateLimit-Limit",
-        "X-RateLimit-Remaining",
-    ],
-    max_age=600,
-)
-"""
-
-if "app.add_middleware(CORSMiddleware" not in source:
-    marker = "app.add_middleware(SecurityHeadersMiddleware)"
-
-    if marker not in source:
-        raise RuntimeError(
-            "Enregistrement du middleware de securite introuvable dans app/main.py."
-        )
-
-    source = source.replace(marker, marker + "\n" + registration, 1)
-
-path.write_text(source, encoding="utf-8")
-print("Configuration CORS integree.")
-'@
-
-$tests = @'
-# Fichier : backend/tests/integration/test_cors.py
-
+import pytest
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.v1.endpoints.users import router
+from app.core.database import Base, get_db
+from app.core.security import (
+    create_access_token,
+    hash_password,
+    verify_password,
+)
+from app.models.user import User, UserStatus
+from app.models.refresh_token import RefreshToken
+from app.services.refresh_token_service import RefreshTokenService
 
 
-ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://localhost:8080",
-]
+@pytest.fixture
+def db():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+
+    TestingSession = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    session = TestingSession()
+
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
 
 
-def create_client():
-    app = FastAPI()
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=[
-            "Accept",
-            "Authorization",
-            "Content-Type",
-            "Origin",
-            "X-Requested-With",
-        ],
-        expose_headers=[
-            "Retry-After",
-            "X-RateLimit-Limit",
-            "X-RateLimit-Remaining",
-        ],
-        max_age=600,
+@pytest.fixture
+def app(db, monkeypatch):
+    monkeypatch.setattr(
+        "app.core.security.settings.secret_key",
+        "dcare-test-secret-key-long-enough-for-tests-123456789",
     )
 
-    @app.get("/health")
-    def health():
-        return {"status": "ok"}
+    application = FastAPI()
+    application.include_router(router, prefix="/api/v1")
 
-    return TestClient(app)
+    def override_get_db():
+        yield db
 
+    application.dependency_overrides[get_db] = override_get_db
 
-def test_allowed_frontend_origin():
-    client = create_client()
-
-    try:
-        response = client.get(
-            "/health",
-            headers={"Origin": "http://localhost:3000"},
-        )
-
-        assert response.status_code == 200
-        assert response.headers["access-control-allow-origin"] == (
-            "http://localhost:3000"
-        )
-        assert response.headers["access-control-allow-credentials"] == "true"
-    finally:
-        client.close()
+    return application
 
 
-def test_second_allowed_frontend_origin():
-    client = create_client()
-
-    try:
-        response = client.get(
-            "/health",
-            headers={"Origin": "http://localhost:8080"},
-        )
-
-        assert response.status_code == 200
-        assert response.headers["access-control-allow-origin"] == (
-            "http://localhost:8080"
-        )
-    finally:
-        client.close()
+@pytest.fixture
+def client(app):
+    with TestClient(app) as test_client:
+        yield test_client
 
 
-def test_untrusted_origin_is_not_allowed():
-    client = create_client()
-
-    try:
-        response = client.get(
-            "/health",
-            headers={"Origin": "https://untrusted.example"},
-        )
-
-        assert response.status_code == 200
-        assert "access-control-allow-origin" not in response.headers
-    finally:
-        client.close()
-
-
-def test_preflight_request_from_allowed_origin():
-    client = create_client()
-
-    try:
-        response = client.options(
-            "/health",
-            headers={
-                "Origin": "http://localhost:3000",
-                "Access-Control-Request-Method": "POST",
-                "Access-Control-Request-Headers": "authorization,content-type",
-            },
-        )
-
-        assert response.status_code == 200
-        assert response.headers["access-control-allow-origin"] == (
-            "http://localhost:3000"
-        )
-        assert response.headers["access-control-allow-credentials"] == "true"
-        assert "POST" in response.headers["access-control-allow-methods"]
-    finally:
-        client.close()
+@pytest.fixture
+def account(db):
+    now = datetime.now(timezone.utc)
+    user = User(
+        id=str(uuid4()),
+        email=f"{uuid4().hex}@example.com",
+        first_name="Test",
+        last_name="User",
+        password_hash=hash_password("OldPassword123!"),
+        status=UserStatus.ACTIVE,
+        is_email_verified=True,
+        is_totp_enabled=False,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
 
 
-def test_preflight_request_from_untrusted_origin():
-    client = create_client()
+@pytest.fixture
+def auth_headers(account):
+    token = create_access_token(subject=account.id)
+    return {"Authorization": f"Bearer {token}"}
 
-    try:
-        response = client.options(
-            "/health",
-            headers={
-                "Origin": "https://untrusted.example",
-                "Access-Control-Request-Method": "POST",
-            },
-        )
 
-        assert response.status_code == 400
-        assert "access-control-allow-origin" not in response.headers
-    finally:
-        client.close()
-'@
+def test_password_change_requires_authentication(client):
+    response = client.post(
+        "/api/v1/users/change-password",
+        json={
+            "current_password": "OldPassword123!",
+            "new_password": "NewPassword123!",
+        },
+    )
 
-Set-Content -Path "patch_cors.py" -Value $patcher -Encoding UTF8
+    assert response.status_code == 401
 
-New-Item -ItemType Directory -Force -Path "tests\integration" | Out-Null
-Set-Content -Path "tests\integration\test_cors.py" -Value $tests -Encoding UTF8
 
-Write-Host "`nIntegration de CORS..."
-python .\patch_cors.py
+def test_password_change_rejects_invalid_current_password(
+    client,
+    account,
+    auth_headers,
+):
+    response = client.post(
+        "/api/v1/users/change-password",
+        headers=auth_headers,
+        json={
+            "current_password": "WrongPassword123!",
+            "new_password": "NewPassword123!",
+        },
+    )
 
-if ($LASTEXITCODE -ne 0) {
-    throw "Echec de l'integration CORS."
-}
+    assert response.status_code == 400
+    assert verify_password(
+        "OldPassword123!",
+        account.password_hash,
+    )
 
-Write-Host "`nCompilation..."
-python -m py_compile app\main.py tests\integration\test_cors.py
 
-if ($LASTEXITCODE -ne 0) {
-    throw "Erreur de compilation."
-}
+def test_password_change_rejects_same_password(
+    client,
+    auth_headers,
+):
+    response = client.post(
+        "/api/v1/users/change-password",
+        headers=auth_headers,
+        json={
+            "current_password": "OldPassword123!",
+            "new_password": "OldPassword123!",
+        },
+    )
 
-Write-Host "`nTests CORS..."
-python -m pytest tests\integration\test_cors.py -v
+    assert response.status_code == 400
 
-if ($LASTEXITCODE -ne 0) {
-    throw "Les tests CORS ont echoue."
-}
 
-Write-Host "`nAudit CORS de l'application..."
-@'
-from app.main import app
-from app.core.config import settings
-from fastapi.middleware.cors import CORSMiddleware
+def test_password_change_updates_hash_and_revokes_sessions(
+    client,
+    db,
+    account,
+    auth_headers,
+    monkeypatch,
+):
+    revoked = {}
 
-middlewares = [
-    middleware
-    for middleware in app.user_middleware
-    if middleware.cls is CORSMiddleware
-]
+    def fake_revoke_all(db_session, *, user_id, now):
+        revoked["user_id"] = user_id
+        revoked["now"] = now
+        return 2
 
-if not middlewares:
-    raise SystemExit("ERREUR : CORSMiddleware absent.")
+    monkeypatch.setattr(
+        RefreshTokenService,
+        "revoke_all_active_for_user",
+        fake_revoke_all,
+    )
 
-for middleware in middlewares:
-    options = middleware.kwargs
-    print("Origines :", options.get("allow_origins"))
-    print("Credentials :", options.get("allow_credentials"))
-    print("Methodes :", options.get("allow_methods"))
+    response = client.post(
+        "/api/v1/users/change-password",
+        headers=auth_headers,
+        json={
+            "current_password": "OldPassword123!",
+            "new_password": "NewPassword123!",
+        },
+    )
 
-    if settings.environment == "production":
-        origins = options.get("allow_origins", [])
-        if not origins or "*" in origins:
-            raise SystemExit("ERREUR : origines de production invalides.")
-        if any(not origin.startswith("https://") for origin in origins):
-            raise SystemExit("ERREUR : HTTPS obligatoire en production.")
+    assert response.status_code == 200
 
-print("CORS configure et verifie.")
-'@ | Set-Content -Path "audit_cors_runtime.py" -Encoding UTF8
+    db.refresh(account)
 
-python .\audit_cors_runtime.py
+    assert verify_password(
+        "NewPassword123!",
+        account.password_hash,
+    )
+    assert not verify_password(
+        "OldPassword123!",
+        account.password_hash,
+    )
+    assert revoked["user_id"] == account.id
+    assert "no-store" in response.headers["cache-control"]
 
-if ($LASTEXITCODE -ne 0) {
-    throw "L'audit CORS a echoue."
-}
 
-Write-Host "`nConfiguration CORS terminee."
+def test_password_change_rejects_inactive_account(
+    client,
+    db,
+    account,
+    auth_headers,
+):
+    account.status = UserStatus.SUSPENDED
+    db.commit()
+
+    response = client.post(
+        "/api/v1/users/change-password",
+        headers=auth_headers,
+        json={
+            "current_password": "OldPassword123!",
+            "new_password": "NewPassword123!",
+        },
+    )
+
+    assert response.status_code == 403
+'@ | Set-Content -Encoding UTF8 .\tests\integration\test_password_change.py
