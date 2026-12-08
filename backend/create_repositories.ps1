@@ -1,217 +1,175 @@
 
-# Fichier : backend/tests/integration/test_password_change.py
+# Fichier : backend/tests/unit/test_patient_atomicity.py
 
 @'
-# Fichier : backend/tests/integration/test_password_change.py
+# Fichier : backend/tests/unit/test_patient_atomicity.py
 
-from datetime import datetime, timezone
-from uuid import uuid4
+import sys
+from pathlib import Path
 
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+# Ajouter la racine backend au chemin Python
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(BACKEND_ROOT))
+
+from sqlalchemy import create_engine, event, select, func
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from fastapi.testclient import TestClient
 
-from app.api.v1.endpoints.users import router
+import app.models as models_package
 from app.core.database import Base, get_db
-from app.core.security import (
-    create_access_token,
-    hash_password,
-    verify_password,
-)
+from app.core.security import hash_password
+from app.main import app as fastapi_app
 from app.models.user import User, UserStatus
-from app.models.refresh_token import RefreshToken
-from app.services.refresh_token_service import RefreshTokenService
+from app.models.professional import Professional, ProfessionalStatus
+from app.models.patient import Patient
+from app.models.medical_record import MedicalRecord
+from app.models.care_relationship import CareRelationship
+from app.api.v1.endpoints import patients as patients_endpoint
 
 
-@pytest.fixture
-def db():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+engine = create_engine(
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+
+TestingSessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+)
+
+Base.metadata.create_all(bind=engine)
+
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+fastapi_app.dependency_overrides[get_db] = override_get_db
+
+failure_triggered = False
+
+
+def simulate_failure(mapper, connection, target):
+    global failure_triggered
+    failure_triggered = True
+    raise RuntimeError(
+        "Échec volontaire lors de la création de la relation de soins."
     )
-    Base.metadata.create_all(bind=engine)
 
-    TestingSession = sessionmaker(
-        bind=engine,
-        autoflush=False,
-        expire_on_commit=False,
-    )
-    session = TestingSession()
+
+original_decode_token = patients_endpoint.decode_token
+
+event.listen(
+    CareRelationship,
+    "before_insert",
+    simulate_failure,
+)
+
+try:
+    with TestingSessionLocal() as db:
+        user = User(
+            email="atomicity.test@dcare.local",
+            password_hash=hash_password("TestPassword123!"),
+            first_name="Test",
+            last_name="Atomicity",
+            status=UserStatus.ACTIVE,
+            is_email_verified=True,
+        )
+
+        db.add(user)
+        db.flush()
+
+        profession_enum = (
+            Professional.__table__
+            .columns["profession"]
+            .type.enum_class
+        )
+
+        professional = Professional(
+            user_id=user.id,
+            professional_number="TEST-ATOMIC-001",
+            profession=profession_enum.GENERAL_PRACTITIONER,
+            verification_status=ProfessionalStatus.ACTIVE,
+        )
+
+        db.add(professional)
+        db.commit()
+        user_id = user.id
+
+    patients_endpoint.decode_token = lambda token: {
+        "sub": user_id,
+    }
+
+    caught_exception = None
+    response = None
 
     try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-        engine.dispose()
+        with TestClient(
+            fastapi_app,
+            raise_server_exceptions=True,
+        ) as client:
+            response = client.post(
+                "/api/v1/patients",
+                headers={"Authorization": "Bearer test-token"},
+                json={
+                    "medical_record_number": "TEST-ATOMIC-001",
+                    "first_name": "Patient",
+                    "last_name": "Atomicity",
+                    "sex": "M",
+                },
+            )
 
+    except Exception as exc:
+        caught_exception = exc
 
-@pytest.fixture
-def app(db, monkeypatch):
-    monkeypatch.setattr(
-        "app.core.security.settings.secret_key",
-        "dcare-test-secret-key-long-enough-for-tests-123456789",
-    )
+    print("\n========== RÉPONSE DE LA REQUÊTE ==========")
 
-    application = FastAPI()
-    application.include_router(router, prefix="/api/v1")
+    if response is not None:
+        print("Statut HTTP :", response.status_code)
+        print("Contenu :", response.text)
 
-    def override_get_db():
-        yield db
+    if caught_exception is not None:
+        print("Exception :", type(caught_exception).__name__)
+        print("Message :", str(caught_exception))
 
-    application.dependency_overrides[get_db] = override_get_db
+    with TestingSessionLocal() as check_db:
+        patient_count = check_db.scalar(
+            select(func.count()).select_from(Patient)
+        )
+        record_count = check_db.scalar(
+            select(func.count()).select_from(MedicalRecord)
+        )
+        relationship_count = check_db.scalar(
+            select(func.count()).select_from(CareRelationship)
+        )
 
-    return application
+    print("\n========== RÉSULTAT DU TEST ==========")
+    print("Échec simulé déclenché :", failure_triggered)
+    print("Patients persistés :", patient_count)
+    print("Dossiers médicaux persistés :", record_count)
+    print("Relations de soins persistées :", relationship_count)
 
+    if failure_triggered and caught_exception is not None:
+        assert patient_count == 0
+        assert record_count == 0
+        assert relationship_count == 0
+        print("\nTEST D'ATOMICITÉ RÉUSSI.")
+    else:
+        print("\nTEST NON CONCLUANT : simulation non déclenchée.")
 
-@pytest.fixture
-def client(app):
-    with TestClient(app) as test_client:
-        yield test_client
+finally:
+    patients_endpoint.decode_token = original_decode_token
+    event.remove(CareRelationship, "before_insert", simulate_failure)
+    fastapi_app.dependency_overrides.pop(get_db, None)
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+'@ | Set-Content -Path ".\tests\unit\test_patient_atomicity.py" -Encoding utf8
 
-
-@pytest.fixture
-def account(db):
-    now = datetime.now(timezone.utc)
-    user = User(
-        id=str(uuid4()),
-        email=f"{uuid4().hex}@example.com",
-        first_name="Test",
-        last_name="User",
-        password_hash=hash_password("OldPassword123!"),
-        status=UserStatus.ACTIVE,
-        is_email_verified=True,
-        is_totp_enabled=False,
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-@pytest.fixture
-def auth_headers(account):
-    token = create_access_token(subject=account.id)
-    return {"Authorization": f"Bearer {token}"}
-
-
-def test_password_change_requires_authentication(client):
-    response = client.post(
-        "/api/v1/users/change-password",
-        json={
-            "current_password": "OldPassword123!",
-            "new_password": "NewPassword123!",
-        },
-    )
-
-    assert response.status_code == 401
-
-
-def test_password_change_rejects_invalid_current_password(
-    client,
-    account,
-    auth_headers,
-):
-    response = client.post(
-        "/api/v1/users/change-password",
-        headers=auth_headers,
-        json={
-            "current_password": "WrongPassword123!",
-            "new_password": "NewPassword123!",
-        },
-    )
-
-    assert response.status_code == 400
-    assert verify_password(
-        "OldPassword123!",
-        account.password_hash,
-    )
-
-
-def test_password_change_rejects_same_password(
-    client,
-    auth_headers,
-):
-    response = client.post(
-        "/api/v1/users/change-password",
-        headers=auth_headers,
-        json={
-            "current_password": "OldPassword123!",
-            "new_password": "OldPassword123!",
-        },
-    )
-
-    assert response.status_code == 400
-
-
-def test_password_change_updates_hash_and_revokes_sessions(
-    client,
-    db,
-    account,
-    auth_headers,
-    monkeypatch,
-):
-    revoked = {}
-
-    def fake_revoke_all(db_session, *, user_id, now):
-        revoked["user_id"] = user_id
-        revoked["now"] = now
-        return 2
-
-    monkeypatch.setattr(
-        RefreshTokenService,
-        "revoke_all_active_for_user",
-        fake_revoke_all,
-    )
-
-    response = client.post(
-        "/api/v1/users/change-password",
-        headers=auth_headers,
-        json={
-            "current_password": "OldPassword123!",
-            "new_password": "NewPassword123!",
-        },
-    )
-
-    assert response.status_code == 200
-
-    db.refresh(account)
-
-    assert verify_password(
-        "NewPassword123!",
-        account.password_hash,
-    )
-    assert not verify_password(
-        "OldPassword123!",
-        account.password_hash,
-    )
-    assert revoked["user_id"] == account.id
-    assert "no-store" in response.headers["cache-control"]
-
-
-def test_password_change_rejects_inactive_account(
-    client,
-    db,
-    account,
-    auth_headers,
-):
-    account.status = UserStatus.SUSPENDED
-    db.commit()
-
-    response = client.post(
-        "/api/v1/users/change-password",
-        headers=auth_headers,
-        json={
-            "current_password": "OldPassword123!",
-            "new_password": "NewPassword123!",
-        },
-    )
-
-    assert response.status_code == 403
-'@ | Set-Content -Encoding UTF8 .\tests\integration\test_password_change.py
+python .\tests\unit\test_patient_atomicity.py

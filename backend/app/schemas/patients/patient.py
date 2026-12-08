@@ -9,7 +9,7 @@ from app.schemas.common import BaseSchema, TimestampSchema, UUIDSchema
 
 
 class PatientCreate(BaseSchema):
-    medical_record_number: str = Field(min_length=1, max_length=100)
+    medical_record_number: str = Field(min_length=1, max_length=50)
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     date_of_birth: date | None = None
@@ -41,3 +41,4 @@ class PatientResponse(UUIDSchema, TimestampSchema):
     address: str | None = None
     status: PatientStatus
     is_active: bool
+
