@@ -1,4 +1,3 @@
-
 # ============================================================
 # Fichier : .github/workflows/backend-tests.yml
 # Description : Automatisation des tests du backend D-CARE
@@ -31,16 +30,30 @@ jobs:
     name: Backend Unit Tests
     runs-on: ubuntu-latest
 
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      REDIS_URL: redis://localhost:6379/0
+      ENVIRONMENT: testing
+      SECRET_KEY: test-secret-key-for-ci-only-32-characters
+
     defaults:
       run:
         working-directory: backend
 
     steps:
-      # Récupération du code source
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Installation de Python
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -48,17 +61,14 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
-      # Installation des dépendances
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      # Vérification des dépendances
       - name: Check dependencies
         run: python -m pip check
 
-      # Exécution des tests unitaires
       - name: Run unit tests
         run: |
           python -m pytest tests/unit/ -v --cov=app.core --cov-report=term-missing
